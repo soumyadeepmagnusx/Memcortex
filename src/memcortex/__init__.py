@@ -8,7 +8,9 @@ from memcortex.config import (
     Config,
 )
 from memcortex.encoder import EncodedSDR, KWTASparseEncoder
+from memcortex.memory import EpisodicMemoryStore
 from memcortex.model import DualPathwayModel
+from memcortex.plasticity import MetaplasticConsolidator
 
 MemCortex = DualPathwayModel
 MemCortexConfig = Config
@@ -21,8 +23,10 @@ __all__ = [
     "Config",
     "DualPathwayModel",
     "EncodedSDR",
+    "EpisodicMemoryStore",
     "KWTASparseEncoder",
     "MemCortex",
     "MemCortexConfig",
+    "MetaplasticConsolidator",
     "__version__",
 ]

@@ -47,11 +47,13 @@ class Config:
     slow_lr_decay: float = 0.75
     slow_l2: float = 1e-4
     metaplasticity_strength: float = 0.15
+    neuromod_gain: float = 0.25
     importance_decay: float = 0.85
     epochs: int = 3
     batch_size: int = 64
     replay_steps: int = 600
     replay_batch_size: int = 64
+    replay_noise_bits: int = 0
     max_resident_bytes: int = RESIDENT_HARD_LIMIT_BYTES
     seed: int = 42
 
@@ -160,6 +162,10 @@ class Config:
                 "metaplasticity_strength must be finite and >= 0, "
                 f"got {self.metaplasticity_strength!r}"
             )
+        if not (_is_finite_float(self.neuromod_gain) and 0.0 <= self.neuromod_gain <= 2.0):
+            raise ValueError(
+                f"neuromod_gain must be in [0, 2], got {self.neuromod_gain!r}"
+            )
         if not (_is_finite_float(self.importance_decay) and 0.0 <= self.importance_decay <= 1.0):
             raise ValueError(f"importance_decay must be in [0, 1], got {self.importance_decay!r}")
         if self.epochs < 1:
@@ -170,6 +176,10 @@ class Config:
             raise ValueError(f"replay_steps must be >= 0, got {self.replay_steps!r}")
         if self.replay_batch_size < 1:
             raise ValueError(f"replay_batch_size must be >= 1, got {self.replay_batch_size!r}")
+        if self.replay_noise_bits < 0 or self.replay_noise_bits >= self.k_active:
+            raise ValueError(
+                f"replay_noise_bits must be in [0, k_active), got {self.replay_noise_bits!r}"
+            )
         if self.max_resident_bytes <= 0 or self.max_resident_bytes > RESIDENT_HARD_LIMIT_BYTES:
             raise ValueError(
                 f"max_resident_bytes must be in (0, {RESIDENT_HARD_LIMIT_BYTES}], "
