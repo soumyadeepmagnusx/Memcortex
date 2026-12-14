@@ -45,6 +45,9 @@ dev = [
   "pytest-cov>=5.0",
 ]
 
+[project.scripts]
+memcortex = "memcortex.__main__:main"
+
 [tool.setuptools.packages.find]
 where = ["src"]
 

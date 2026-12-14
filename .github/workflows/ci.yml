@@ -1,0 +1,55 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.11", "3.12", "3.13"]
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python ${{ matrix.python-version }}
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+          cache: pip
+
+      - name: Install package and dev dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[dev]"
+
+      - name: Lint with ruff
+        run: ruff check .
+
+      - name: Type-check with mypy
+        run: mypy
+
+      - name: Run unit tests and coverage (strict NumbaWarning error gate)
+        run: pytest --cov=memcortex --cov-report=term-missing -v
+
+      - name: Verify CLI subcommands
+        run: |
+          python -m memcortex info
+          python -m memcortex info --json
+          python -m memcortex quickstart
+          python -m memcortex benchmark-quick
+          python -m memcortex benchmark-ablation
+
+      - name: Verify runnable examples
+        run: |
+          python examples/quickstart.py
+          python examples/checkpoint_and_eval.py
+
+      - name: Verify zero-dependency SVG plot generation
+        run: python experiments/plot_results.py --results-dir experiments/results --figures-dir /tmp/memcortex_ci_figures
