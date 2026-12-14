@@ -1,0 +1,17 @@
+cff-version: 1.2.0
+title: "MemCortex: CPU-Native Dual-Pathway Neuromorphic Continual Learning"
+message: "If you use MemCortex in your research, please cite it using the metadata below."
+type: software
+authors:
+  - alias: soumyadeepmagnusx
+    name: "MemCortex Contributors"
+license: MIT
+version: "0.1.0"
+date-released: "2026-12-14"
+keywords:
+  - continual-learning
+  - neuromorphic
+  - sparse-distributed-representation
+  - k-wta
+  - episodic-memory
+  - numba
