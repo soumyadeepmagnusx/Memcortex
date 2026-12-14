@@ -24,7 +24,7 @@ class Config:
     input_dim: int = 784
     n_classes: int = 10
     sdr_dim: int = 2048
-    k_active: int = 32
+    k_active: int = 36
     spatial_shape: tuple[int, int] | None = (28, 28)
     patch_sizes: tuple[int, ...] = (5, 7, 9)
     global_fraction: float = 0.15
@@ -38,7 +38,7 @@ class Config:
     episodic_temperature: float = 0.08
     episodic_merge_threshold: float = 0.65
     episodic_top_k: int = 3
-    episodic_blend_weight: float = 0.22
+    episodic_blend_weight: float = 0.20
     episodic_sim_floor: float = 0.15
     episodic_sim_scale: float = 0.35
     episodic_insert_limit: int = 2000
@@ -46,12 +46,12 @@ class Config:
     slow_lr: float = 0.50
     slow_lr_decay: float = 0.75
     slow_l2: float = 1e-4
-    metaplasticity_strength: float = 0.15
+    metaplasticity_strength: float = 0.20
     neuromod_gain: float = 0.25
     importance_decay: float = 0.85
     epochs: int = 3
     batch_size: int = 64
-    replay_steps: int = 600
+    replay_steps: int = 700
     replay_batch_size: int = 64
     replay_noise_bits: int = 0
     max_resident_bytes: int = RESIDENT_HARD_LIMIT_BYTES
@@ -211,7 +211,7 @@ class Config:
             "input_dim": 784,
             "n_classes": n_classes,
             "sdr_dim": 2048,
-            "k_active": 32,
+            "k_active": 36,
             "spatial_shape": (28, 28),
             "patch_sizes": (5, 7, 9),
             "global_fraction": 0.15,
@@ -220,11 +220,13 @@ class Config:
             "graded_sdr": True,
             "episodic_capacity": 240,
             "episodic_max_bytes": EPISODIC_HARD_LIMIT_BYTES,
-            "episodic_blend_weight": 0.22,
+            "episodic_blend_weight": 0.20,
             "slow_lr": 0.50,
-            "metaplasticity_strength": 0.15,
+            "metaplasticity_strength": 0.20,
+            "neuromod_gain": 0.25,
             "epochs": 3,
-            "replay_steps": 600,
+            "replay_steps": 700,
+            "replay_noise_bits": 0,
             "seed": seed,
         }
         params.update(overrides)
