@@ -1,0 +1,114 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1020" height="390" viewBox="0 0 1020 390" role="img" aria-label="Controlled Split-MNIST Ablation Study (Full 60k/10k, 3 Seeds)">
+<defs>
+  <style>
+    .bg { fill: #ffffff; }
+    .panel { fill: #f8fafc; stroke: #cbd5e1; stroke-width: 1; }
+    .title { font-family: 'Segoe UI', Arial, sans-serif; font-size: 18px; font-weight: 700; fill: #0f172a; }
+    .subtitle { font-family: 'Segoe UI', Arial, sans-serif; font-size: 12px; fill: #475569; }
+    .panel-title { font-family: 'Segoe UI', Arial, sans-serif; font-size: 13.5px; font-weight: 700; fill: #1e293b; }
+    .axis-label { font-family: 'Segoe UI', Arial, sans-serif; font-size: 11px; fill: #334155; }
+    .tick { font-family: 'Segoe UI', Arial, sans-serif; font-size: 10.5px; fill: #475569; }
+    .value { font-family: 'Segoe UI', Arial, sans-serif; font-size: 10.5px; font-weight: 600; fill: #0f172a; }
+    .ref-label { font-family: 'Segoe UI', Arial, sans-serif; font-size: 10px; font-weight: 600; }
+    .grid { stroke: #e2e8f0; stroke-width: 1; }
+    .axis { stroke: #64748b; stroke-width: 1.2; }
+    .err { stroke: #0f172a; stroke-width: 1.4; }
+  </style>
+</defs>
+<rect class="bg" x="0" y="0" width="1020" height="390" rx="8" />
+<text class="title" x="24" y="34">Controlled Split-MNIST Ablation Study (Full 60k/10k, 3 Seeds)</text>
+<text class="subtitle" x="24" y="54">Disabling k-WTA sparsity, sleep replay, or metaplasticity sharply degrades retention; all components preserve &lt;= 64 KiB episodic &amp; 0.92 MB total RAM.</text>
+<rect class="panel" x="20.0" y="72.0" width="530.0" height="298.0" rx="6" />
+<text class="panel-title" x="34.0" y="94.0">Final Average Task Accuracy (% ↑)</text>
+<line class="grid" x1="185.0" y1="112.0" x2="185.0" y2="324.0" />
+<text class="tick" x="185.0" y="340.0" text-anchor="middle">0</text>
+<line class="grid" x1="243.6" y1="112.0" x2="243.6" y2="324.0" />
+<text class="tick" x="243.6" y="340.0" text-anchor="middle">20</text>
+<line class="grid" x1="302.2" y1="112.0" x2="302.2" y2="324.0" />
+<text class="tick" x="302.2" y="340.0" text-anchor="middle">40</text>
+<line class="grid" x1="360.8" y1="112.0" x2="360.8" y2="324.0" />
+<text class="tick" x="360.8" y="340.0" text-anchor="middle">60</text>
+<line class="grid" x1="419.4" y1="112.0" x2="419.4" y2="324.0" />
+<text class="tick" x="419.4" y="340.0" text-anchor="middle">80</text>
+<line class="grid" x1="478.0" y1="112.0" x2="478.0" y2="324.0" />
+<text class="tick" x="478.0" y="340.0" text-anchor="middle">100</text>
+<line class="axis" x1="185.0" y1="112.0" x2="185.0" y2="324.0" />
+<line class="axis" x1="185.0" y1="324.0" x2="478.0" y2="324.0" />
+<text class="axis-label" x="331.5" y="360.0" text-anchor="middle">Accuracy (%)</text>
+<text class="axis-label" font-weight="700" x="177.0" y="137.2" text-anchor="end">Full MemCortex</text>
+<rect x="185.0" y="121.2" width="259.8" height="24.0" fill="#0f766e" rx="3" />
+<line class="err" x1="443.9" y1="133.2" x2="445.8" y2="133.2" />
+<line class="err" x1="443.9" y1="129.7" x2="443.9" y2="136.7" />
+<line class="err" x1="445.8" y1="129.7" x2="445.8" y2="136.7" />
+<text class="value" x="451.8" y="136.7">88.7 ± 0.32</text>
+<text class="axis-label"  x="177.0" y="179.6" text-anchor="end">w/o Dual Readout</text>
+<rect x="185.0" y="163.6" width="259.8" height="24.0" fill="#d97706" rx="3" />
+<line class="err" x1="444.3" y1="175.6" x2="445.2" y2="175.6" />
+<line class="err" x1="444.3" y1="172.1" x2="444.3" y2="179.1" />
+<line class="err" x1="445.2" y1="172.1" x2="445.2" y2="179.1" />
+<text class="value" x="451.2" y="179.1">88.7 ± 0.15</text>
+<text class="axis-label"  x="177.0" y="222.0" text-anchor="end">w/o Metaplasticity</text>
+<rect x="185.0" y="206.0" width="256.2" height="24.0" fill="#d97706" rx="3" />
+<line class="err" x1="439.3" y1="218.0" x2="443.1" y2="218.0" />
+<line class="err" x1="439.3" y1="214.5" x2="439.3" y2="221.5" />
+<line class="err" x1="443.1" y1="214.5" x2="443.1" y2="221.5" />
+<text class="value" x="449.1" y="221.5">87.4 ± 0.64</text>
+<text class="axis-label"  x="177.0" y="264.4" text-anchor="end">w/o Sleep Replay</text>
+<rect x="185.0" y="248.4" width="248.4" height="24.0" fill="#dc2626" rx="3" />
+<line class="err" x1="431.3" y1="260.4" x2="435.6" y2="260.4" />
+<line class="err" x1="431.3" y1="256.9" x2="431.3" y2="263.9" />
+<line class="err" x1="435.6" y1="256.9" x2="435.6" y2="263.9" />
+<text class="value" x="441.6" y="263.9">84.8 ± 0.73</text>
+<text class="axis-label"  x="177.0" y="306.8" text-anchor="end">w/o k-WTA Sparsity</text>
+<rect x="185.0" y="290.8" width="207.9" height="24.0" fill="#dc2626" rx="3" />
+<line class="err" x1="391.7" y1="302.8" x2="394.1" y2="302.8" />
+<line class="err" x1="391.7" y1="299.3" x2="391.7" y2="306.3" />
+<line class="err" x1="394.1" y1="299.3" x2="394.1" y2="306.3" />
+<text class="value" x="400.1" y="306.3">71.0 ± 0.42</text>
+<line x1="419.4" y1="112.0" x2="419.4" y2="324.0" stroke="#0f766e" stroke-width="1.5" stroke-dasharray="5,4" />
+<text class="ref-label" x="414.4" y="123.0" text-anchor="end" fill="#0f766e">Target &gt;80%</text>
+<rect class="panel" x="565.0" y="72.0" width="435.0" height="298.0" rx="6" />
+<text class="panel-title" x="579.0" y="94.0">Forgetting (pp ↓ lower is better)</text>
+<line class="grid" x1="591.0" y1="112.0" x2="591.0" y2="324.0" />
+<text class="tick" x="591.0" y="340.0" text-anchor="middle">0</text>
+<line class="grid" x1="658.4" y1="112.0" x2="658.4" y2="324.0" />
+<text class="tick" x="658.4" y="340.0" text-anchor="middle">4</text>
+<line class="grid" x1="725.8" y1="112.0" x2="725.8" y2="324.0" />
+<text class="tick" x="725.8" y="340.0" text-anchor="middle">8</text>
+<line class="grid" x1="793.2" y1="112.0" x2="793.2" y2="324.0" />
+<text class="tick" x="793.2" y="340.0" text-anchor="middle">12</text>
+<line class="grid" x1="860.6" y1="112.0" x2="860.6" y2="324.0" />
+<text class="tick" x="860.6" y="340.0" text-anchor="middle">16</text>
+<line class="grid" x1="928.0" y1="112.0" x2="928.0" y2="324.0" />
+<text class="tick" x="928.0" y="340.0" text-anchor="middle">20</text>
+<line class="axis" x1="591.0" y1="112.0" x2="591.0" y2="324.0" />
+<line class="axis" x1="591.0" y1="324.0" x2="928.0" y2="324.0" />
+<text class="axis-label" x="759.5" y="360.0" text-anchor="middle">Forgetting (percentage points)</text>
+<rect x="591.0" y="121.2" width="78.3" height="24.0" fill="#0f766e" rx="3" />
+<line class="err" x1="664.0" y1="133.2" x2="674.7" y2="133.2" />
+<line class="err" x1="664.0" y1="129.7" x2="664.0" y2="136.7" />
+<line class="err" x1="674.7" y1="129.7" x2="674.7" y2="136.7" />
+<text class="value" x="680.7" y="136.7">4.6 ± 0.32</text>
+<rect x="591.0" y="163.6" width="72.4" height="24.0" fill="#d97706" rx="3" />
+<line class="err" x1="660.8" y1="175.6" x2="666.0" y2="175.6" />
+<line class="err" x1="660.8" y1="172.1" x2="660.8" y2="179.1" />
+<line class="err" x1="666.0" y1="172.1" x2="666.0" y2="179.1" />
+<text class="value" x="672.0" y="179.1">4.3 ± 0.16</text>
+<rect x="591.0" y="206.0" width="130.8" height="24.0" fill="#d97706" rx="3" />
+<line class="err" x1="709.9" y1="218.0" x2="733.7" y2="218.0" />
+<line class="err" x1="709.9" y1="214.5" x2="709.9" y2="221.5" />
+<line class="err" x1="733.7" y1="214.5" x2="733.7" y2="221.5" />
+<text class="value" x="739.7" y="221.5">7.8 ± 0.71</text>
+<rect x="591.0" y="248.4" width="236.5" height="24.0" fill="#dc2626" rx="3" />
+<line class="err" x1="816.6" y1="260.4" x2="838.4" y2="260.4" />
+<line class="err" x1="816.6" y1="256.9" x2="816.6" y2="263.9" />
+<line class="err" x1="838.4" y1="256.9" x2="838.4" y2="263.9" />
+<text class="value" x="844.4" y="263.9">14.0 ± 0.64</text>
+<rect x="591.0" y="290.8" width="220.2" height="24.0" fill="#dc2626" rx="3" />
+<line class="err" x1="794.3" y1="302.8" x2="828.0" y2="302.8" />
+<line class="err" x1="794.3" y1="299.3" x2="794.3" y2="306.3" />
+<line class="err" x1="828.0" y1="299.3" x2="828.0" y2="306.3" />
+<text class="value" x="834.0" y="306.3">13.1 ± 1.00</text>
+<line x1="692.1" y1="112.0" x2="692.1" y2="324.0" stroke="#0f766e" stroke-width="1.5" stroke-dasharray="5,4" />
+<text class="ref-label" x="697.1" y="123.0" text-anchor="start" fill="#0f766e">Target &lt;6 pp</text>
+</svg>
