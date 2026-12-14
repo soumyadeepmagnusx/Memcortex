@@ -1,0 +1,9 @@
+benchmark,learner,n_seeds,final_avg_task_acc_pct_mean,final_avg_task_acc_pct_std,overall_acc_pct_mean,overall_acc_pct_std,forgetting_pp_mean,forgetting_pp_std,bwt_pp_mean,bwt_pp_std,episodic_bytes_mean,episodic_bytes_std,episodic_kib_mean,episodic_kib_std,total_resident_bytes_mean,total_resident_bytes_std,total_resident_mb_mean,total_resident_mb_std,ops_per_image_mean,ops_per_image_std,ops_compression_ratio_mean,ops_compression_ratio_std,cpu_time_s_mean,cpu_time_s_std
+split_fashion_mnist,MemCortex,3,74.63,0.2913,74.63,0.2913,11.9625,0.897,-11.9625,0.897,63120.0,0.0,61.6406,0.0,920276.0,307.5191,0.9203,0.0003,100858.3333,51.2532,16.1227,0.0082,6.9911,0.243
+split_fashion_mnist,NaiveSGD,3,19.9433,0.0125,19.9433,0.0125,98.9125,0.0797,-98.9125,0.0797,0.0,0.0,0.0,0.0,1628250.0,0.0,1.6283,0.0,203264.0,0.0,1.0,0.0,9.428,1.0758
+split_fashion_mnist,OnlineEWC,3,19.9533,0.0047,19.9533,0.0047,98.95,0.1373,-98.95,0.1373,0.0,0.0,0.0,0.0,3256490.0,0.0,3.2565,0.0,203264.0,0.0,1.0,0.0,14.5646,0.275
+split_fashion_mnist,OnlineSI,3,19.9467,0.0125,19.9467,0.0125,98.8833,0.0514,-98.8833,0.0514,0.0,0.0,0.0,0.0,5698850.0,0.0,5.6989,0.0,203264.0,0.0,1.0,0.0,16.9958,1.6726
+split_fashion_mnist,LwF,3,19.9267,0.0205,19.9267,0.0205,98.9417,0.0868,-98.9417,0.0868,0.0,0.0,0.0,0.0,2442380.0,0.0,2.4424,0.0,203264.0,0.0,1.0,0.0,15.0093,0.2544
+split_fashion_mnist,BudgetedReplay,3,40.2433,1.2671,40.2433,1.2671,73.4708,1.5526,-73.4708,1.5526,62900.0,0.0,61.4258,0.0,1691150.0,0.0,1.6911,0.0,203264.0,0.0,1.0,0.0,13.0187,1.4359
+split_fashion_mnist,Replay300,3,73.0033,1.4783,73.0033,1.4783,31.0208,1.8037,-31.0208,1.8037,943500.0,0.0,921.3867,0.0,2571750.0,0.0,2.5718,0.0,203264.0,0.0,1.0,0.0,20.716,10.112
+split_fashion_mnist,DERPP300,3,74.7,1.4552,74.7,1.4552,28.6833,1.7609,-28.6833,1.7609,955500.0,0.0,933.1055,0.0,2583750.0,0.0,2.5838,0.0,203264.0,0.0,1.0,0.0,50.7173,17.5622

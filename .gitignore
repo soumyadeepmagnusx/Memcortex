@@ -31,4 +31,5 @@ Thumbs.db
 # Local artifacts & checkpoints
 *.npz
 *.npy
-experiments/results/
+experiments/.cache/
+experiments/results/checkpoints/

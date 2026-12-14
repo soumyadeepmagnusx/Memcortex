@@ -13,7 +13,6 @@ from memcortex.encoder import validate_feature_batch
 from memcortex.model import _validate_labels
 
 
-@njit(cache=True)
 def mlp_forward_logits_njit(
     x: NDArray[np.float32],
     w1: NDArray[np.float32],
@@ -21,29 +20,111 @@ def mlp_forward_logits_njit(
     w2: NDArray[np.float32],
     b2: NDArray[np.float32],
 ) -> NDArray[np.float32]:
-    """Stateless 2-layer ReLU MLP forward pass producing class logits."""
-    batch_size = x.shape[0]
-    input_dim = x.shape[1]
-    hidden_dim = w1.shape[1]
-    n_classes = w2.shape[1]
-    logits = np.empty((batch_size, n_classes), dtype=np.float32)
-
-    for b in range(batch_size):
-        h = np.empty(hidden_dim, dtype=np.float32)
-        for j in range(hidden_dim):
-            acc = b1[j]
-            for d in range(input_dim):
-                acc += x[b, d] * w1[d, j]
-            h[j] = acc if acc > np.float32(0.0) else np.float32(0.0)
-        for c in range(n_classes):
-            out = b2[c]
-            for j in range(hidden_dim):
-                out += h[j] * w2[j, c]
-            logits[b, c] = out
-    return logits
+    """Stateless 2-layer ReLU MLP forward pass producing class logits via BLAS."""
+    h = np.maximum(np.float32(0.0), x @ w1 + b1)
+    return np.asarray(h @ w2 + b2, dtype=np.float32)
 
 
 @njit(cache=True)
+def _ce_dlogits_njit(
+    logits: NDArray[np.float32],
+    y: NDArray[np.int64],
+    seen_mask: NDArray[np.uint8],
+    loss_weight: float,
+) -> NDArray[np.float32]:
+    """Compute masked softmax cross-entropy logit gradients."""
+    batch_size = logits.shape[0]
+    n_classes = logits.shape[1]
+    scale = np.float32(loss_weight / float(max(1, batch_size)))
+    d_logits = np.zeros((batch_size, n_classes), dtype=np.float32)
+    probs = np.empty(n_classes, dtype=np.float32)
+
+    for b in range(batch_size):
+        max_l = np.float32(-1e30)
+        for c in range(n_classes):
+            if seen_mask[c] > 0 and logits[b, c] > max_l:
+                max_l = logits[b, c]
+        sum_exp = np.float32(0.0)
+        for c in range(n_classes):
+            if seen_mask[c] > 0:
+                p = np.exp(logits[b, c] - max_l)
+                probs[c] = p
+                sum_exp += p
+            else:
+                probs[c] = np.float32(0.0)
+        inv_sum = np.float32(1.0) / max(sum_exp, np.float32(1e-12))
+        tgt = y[b]
+        for c in range(n_classes):
+            if seen_mask[c] > 0:
+                target_ind = np.float32(1.0) if c == tgt else np.float32(0.0)
+                d_logits[b, c] = (probs[c] * inv_sum - target_ind) * scale
+    return d_logits
+
+
+@njit(cache=True)
+def _kd_dlogits_njit(
+    s_logits: NDArray[np.float32],
+    teacher_logits: NDArray[np.float32],
+    old_mask: NDArray[np.uint8],
+    temperature: float,
+    distill_weight: float,
+) -> NDArray[np.float32]:
+    """Compute LwF KL-divergence distillation logit gradients."""
+    batch_size = s_logits.shape[0]
+    n_classes = s_logits.shape[1]
+    inv_t = np.float32(1.0 / temperature)
+    scale = np.float32((distill_weight * temperature) / float(max(1, batch_size)))
+    d_logits = np.zeros((batch_size, n_classes), dtype=np.float32)
+    p_stud = np.empty(n_classes, dtype=np.float32)
+    p_teach = np.empty(n_classes, dtype=np.float32)
+
+    for b in range(batch_size):
+        max_s = np.float32(-1e30)
+        max_t = np.float32(-1e30)
+        for c in range(n_classes):
+            if old_mask[c] > 0:
+                sv = s_logits[b, c] * inv_t
+                tv = teacher_logits[b, c] * inv_t
+                if sv > max_s:
+                    max_s = sv
+                if tv > max_t:
+                    max_t = tv
+        sum_s = np.float32(0.0)
+        sum_t = np.float32(0.0)
+        for c in range(n_classes):
+            if old_mask[c] > 0:
+                ps = np.exp(s_logits[b, c] * inv_t - max_s)
+                pt = np.exp(teacher_logits[b, c] * inv_t - max_t)
+                p_stud[c] = ps
+                p_teach[c] = pt
+                sum_s += ps
+                sum_t += pt
+        inv_ss = np.float32(1.0) / max(sum_s, np.float32(1e-12))
+        inv_st = np.float32(1.0) / max(sum_t, np.float32(1e-12))
+        for c in range(n_classes):
+            if old_mask[c] > 0:
+                d_logits[b, c] = (p_stud[c] * inv_ss - p_teach[c] * inv_st) * scale
+    return d_logits
+
+
+def _accumulate_backprop_blas(
+    x: NDArray[np.float32],
+    h: NDArray[np.float32],
+    d_logits: NDArray[np.float32],
+    w2: NDArray[np.float32],
+    dw1: NDArray[np.float32],
+    db1: NDArray[np.float32],
+    dw2: NDArray[np.float32],
+    db2: NDArray[np.float32],
+) -> None:
+    dw2 += h.T @ d_logits
+    db2 += d_logits.sum(axis=0)
+    dh = d_logits @ w2.T
+    dh[h <= np.float32(0.0)] = np.float32(0.0)
+    dw1 += x.T @ dh
+    db1 += dh.sum(axis=0)
+
+
 def mlp_backward_ce_njit(
     x: NDArray[np.float32],
     y: NDArray[np.int64],
@@ -59,70 +140,12 @@ def mlp_backward_ce_njit(
     loss_weight: float,
 ) -> None:
     """Accumulate scaled cross-entropy gradients into ``(dw1, db1, dw2, db2)``."""
-    batch_size = x.shape[0]
-    input_dim = x.shape[1]
-    hidden_dim = w1.shape[1]
-    n_classes = w2.shape[1]
-    scale = np.float32(loss_weight / float(max(1, batch_size)))
-
-    h = np.empty(hidden_dim, dtype=np.float32)
-    logits = np.empty(n_classes, dtype=np.float32)
-    probs = np.empty(n_classes, dtype=np.float32)
-    d_logits = np.empty(n_classes, dtype=np.float32)
-
-    for b in range(batch_size):
-        for j in range(hidden_dim):
-            acc = b1[j]
-            for d in range(input_dim):
-                acc += x[b, d] * w1[d, j]
-            h[j] = acc if acc > np.float32(0.0) else np.float32(0.0)
-
-        max_l = np.float32(-1e30)
-        for c in range(n_classes):
-            out = b2[c]
-            for j in range(hidden_dim):
-                out += h[j] * w2[j, c]
-            logits[c] = out
-            if seen_mask[c] > 0 and out > max_l:
-                max_l = out
-
-        sum_exp = np.float32(0.0)
-        for c in range(n_classes):
-            if seen_mask[c] > 0:
-                p = np.exp(logits[c] - max_l)
-                probs[c] = p
-                sum_exp += p
-            else:
-                probs[c] = np.float32(0.0)
-
-        inv_sum = np.float32(1.0) / max(sum_exp, np.float32(1e-12))
-        tgt = y[b]
-        for c in range(n_classes):
-            if seen_mask[c] > 0:
-                target_ind = np.float32(1.0) if c == tgt else np.float32(0.0)
-                d_l = (probs[c] * inv_sum - target_ind) * scale
-            else:
-                d_l = np.float32(0.0)
-            d_logits[c] = d_l
-            db2[c] += d_l
-
-        for j in range(hidden_dim):
-            hj = h[j]
-            dh = np.float32(0.0)
-            for c in range(n_classes):
-                d_l = d_logits[c]
-                if d_l != np.float32(0.0):
-                    dw2[j, c] += hj * d_l
-                    dh += w2[j, c] * d_l
-            if hj > np.float32(0.0):
-                db1[j] += dh
-                for d in range(input_dim):
-                    xv = x[b, d]
-                    if xv != np.float32(0.0):
-                        dw1[d, j] += xv * dh
+    h = np.maximum(np.float32(0.0), x @ w1 + b1)
+    logits = np.asarray(h @ w2 + b2, dtype=np.float32)
+    d_logits = _ce_dlogits_njit(logits, y, seen_mask, loss_weight)
+    _accumulate_backprop_blas(x, h, d_logits, w2, dw1, db1, dw2, db2)
 
 
-@njit(cache=True)
 def mlp_backward_mse_logits_njit(
     x: NDArray[np.float32],
     target_logits: NDArray[np.float32],
@@ -137,46 +160,13 @@ def mlp_backward_mse_logits_njit(
     alpha: float,
 ) -> None:
     """Accumulate dark-replay MSE logit distillation gradients for DER++."""
-    batch_size = x.shape[0]
-    input_dim = x.shape[1]
-    hidden_dim = w1.shape[1]
-    n_classes = w2.shape[1]
-    scale = np.float32((2.0 * alpha) / float(max(1, batch_size * n_classes)))
-
-    h = np.empty(hidden_dim, dtype=np.float32)
-    d_logits = np.empty(n_classes, dtype=np.float32)
-
-    for b in range(batch_size):
-        for j in range(hidden_dim):
-            acc = b1[j]
-            for d in range(input_dim):
-                acc += x[b, d] * w1[d, j]
-            h[j] = acc if acc > np.float32(0.0) else np.float32(0.0)
-
-        for c in range(n_classes):
-            out = b2[c]
-            for j in range(hidden_dim):
-                out += h[j] * w2[j, c]
-            d_l = (out - target_logits[b, c]) * scale
-            d_logits[c] = d_l
-            db2[c] += d_l
-
-        for j in range(hidden_dim):
-            hj = h[j]
-            dh = np.float32(0.0)
-            for c in range(n_classes):
-                d_l = d_logits[c]
-                dw2[j, c] += hj * d_l
-                dh += w2[j, c] * d_l
-            if hj > np.float32(0.0):
-                db1[j] += dh
-                for d in range(input_dim):
-                    xv = x[b, d]
-                    if xv != np.float32(0.0):
-                        dw1[d, j] += xv * dh
+    h = np.maximum(np.float32(0.0), x @ w1 + b1)
+    logits = np.asarray(h @ w2 + b2, dtype=np.float32)
+    scale = np.float32((2.0 * alpha) / float(max(1, x.shape[0] * w2.shape[1])))
+    d_logits = (logits - target_logits) * scale
+    _accumulate_backprop_blas(x, h, d_logits, w2, dw1, db1, dw2, db2)
 
 
-@njit(cache=True)
 def mlp_backward_kd_njit(
     x: NDArray[np.float32],
     teacher_logits: NDArray[np.float32],
@@ -193,79 +183,10 @@ def mlp_backward_kd_njit(
     distill_weight: float,
 ) -> None:
     """Accumulate LwF KL-divergence distillation gradients on ``old_mask`` classes."""
-    batch_size = x.shape[0]
-    input_dim = x.shape[1]
-    hidden_dim = w1.shape[1]
-    n_classes = w2.shape[1]
-    inv_t = np.float32(1.0 / temperature)
-    scale = np.float32((distill_weight * temperature) / float(max(1, batch_size)))
-
-    h = np.empty(hidden_dim, dtype=np.float32)
-    s_logits = np.empty(n_classes, dtype=np.float32)
-    p_stud = np.empty(n_classes, dtype=np.float32)
-    p_teach = np.empty(n_classes, dtype=np.float32)
-    d_logits = np.empty(n_classes, dtype=np.float32)
-
-    for b in range(batch_size):
-        for j in range(hidden_dim):
-            acc = b1[j]
-            for d in range(input_dim):
-                acc += x[b, d] * w1[d, j]
-            h[j] = acc if acc > np.float32(0.0) else np.float32(0.0)
-
-        max_s = np.float32(-1e30)
-        max_t = np.float32(-1e30)
-        for c in range(n_classes):
-            out = b2[c]
-            for j in range(hidden_dim):
-                out += h[j] * w2[j, c]
-            s_logits[c] = out
-            if old_mask[c] > 0:
-                sv = out * inv_t
-                tv = teacher_logits[b, c] * inv_t
-                if sv > max_s:
-                    max_s = sv
-                if tv > max_t:
-                    max_t = tv
-
-        sum_s = np.float32(0.0)
-        sum_t = np.float32(0.0)
-        for c in range(n_classes):
-            if old_mask[c] > 0:
-                ps = np.exp(s_logits[c] * inv_t - max_s)
-                pt = np.exp(teacher_logits[b, c] * inv_t - max_t)
-                p_stud[c] = ps
-                p_teach[c] = pt
-                sum_s += ps
-                sum_t += pt
-            else:
-                p_stud[c] = np.float32(0.0)
-                p_teach[c] = np.float32(0.0)
-
-        inv_ss = np.float32(1.0) / max(sum_s, np.float32(1e-12))
-        inv_st = np.float32(1.0) / max(sum_t, np.float32(1e-12))
-        for c in range(n_classes):
-            if old_mask[c] > 0:
-                d_l = (p_stud[c] * inv_ss - p_teach[c] * inv_st) * scale
-            else:
-                d_l = np.float32(0.0)
-            d_logits[c] = d_l
-            db2[c] += d_l
-
-        for j in range(hidden_dim):
-            hj = h[j]
-            dh = np.float32(0.0)
-            for c in range(n_classes):
-                d_l = d_logits[c]
-                if d_l != np.float32(0.0):
-                    dw2[j, c] += hj * d_l
-                    dh += w2[j, c] * d_l
-            if hj > np.float32(0.0):
-                db1[j] += dh
-                for d in range(input_dim):
-                    xv = x[b, d]
-                    if xv != np.float32(0.0):
-                        dw1[d, j] += xv * dh
+    h = np.maximum(np.float32(0.0), x @ w1 + b1)
+    s_logits = np.asarray(h @ w2 + b2, dtype=np.float32)
+    d_logits = _kd_dlogits_njit(s_logits, teacher_logits, old_mask, temperature, distill_weight)
+    _accumulate_backprop_blas(x, h, d_logits, w2, dw1, db1, dw2, db2)
 
 
 @njit(cache=True)

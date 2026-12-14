@@ -16,8 +16,8 @@ class OnlineSI(MLPContinualLearner):
     def __init__(
         self,
         *args: Any,
-        si_lambda: float = 2.0,
-        damping: float = 1e-3,
+        si_lambda: float = 0.5,
+        damping: float = 0.1,
         **kwargs: Any,
     ) -> None:
         super().__init__(*args, **kwargs)
@@ -122,7 +122,7 @@ class OnlineSI(MLPContinualLearner):
         for omega, path, cur, start, anchor in pairs:
             delta = cur - start
             omega += np.maximum(np.float32(0.0), path / (delta * delta + xi))
-            np.minimum(omega, np.float32(50.0), out=omega)
+            np.minimum(omega, np.float32(5.0), out=omega)
             np.copyto(anchor, cur)
 
     def _extra_slow_bytes(self) -> int:

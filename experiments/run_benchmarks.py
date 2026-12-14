@@ -46,7 +46,9 @@ def _aggregate_records(
         else ("prequential_acc_pct", "post_drift_acc_pct", "final_window_acc_pct")
     )
     common_keys = (
+        "episodic_bytes",
         "episodic_kib",
+        "total_resident_bytes",
         "total_resident_mb",
         "ops_per_image",
         "ops_compression_ratio",

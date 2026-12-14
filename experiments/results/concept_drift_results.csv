@@ -1,0 +1,9 @@
+benchmark,learner,n_seeds,prequential_acc_pct_mean,prequential_acc_pct_std,post_drift_acc_pct_mean,post_drift_acc_pct_std,final_window_acc_pct_mean,final_window_acc_pct_std,episodic_bytes_mean,episodic_bytes_std,episodic_kib_mean,episodic_kib_std,total_resident_bytes_mean,total_resident_bytes_std,total_resident_mb_mean,total_resident_mb_std,ops_per_image_mean,ops_per_image_std,ops_compression_ratio_mean,ops_compression_ratio_std,cpu_time_s_mean,cpu_time_s_std
+concept_drift,MemCortex,3,40.4124,1.7147,27.7778,2.9463,35.8333,4.1298,21600.0,0.0,21.0938,0.0,222392.0,0.0,0.2224,0.0,24640.0,0.0,2.826,0.0,0.6456,0.2383
+concept_drift,NaiveSGD,3,52.1471,0.7729,32.4074,1.5614,64.6667,5.4365,0.0,0.0,0.0,0.0,141348.0,0.0,0.1413,0.0,17408.0,0.0,1.0,0.0,0.0595,0.0072
+concept_drift,OnlineEWC,3,52.1471,0.7729,32.4074,1.5614,64.6667,5.4365,0.0,0.0,0.0,0.0,282692.0,0.0,0.2827,0.0,17408.0,0.0,1.0,0.0,0.1226,0.0116
+concept_drift,OnlineSI,3,52.1471,0.7729,32.4074,1.5614,64.6667,5.4365,0.0,0.0,0.0,0.0,494708.0,0.0,0.4947,0.0,17408.0,0.0,1.0,0.0,0.0532,0.0012
+concept_drift,LwF,3,52.1471,0.7729,32.4074,1.5614,64.6667,5.4365,0.0,0.0,0.0,0.0,212024.0,0.0,0.212,0.0,17408.0,0.0,1.0,0.0,0.0482,0.0037
+concept_drift,BudgetedReplay,3,52.7849,0.1674,30.9028,0.567,63.5,5.4006,65455.0,0.0,63.9209,0.0,206803.0,0.0,0.2068,0.0,17408.0,0.0,1.0,0.0,0.098,0.0035
+concept_drift,Replay300,3,53.1037,0.6934,32.2917,0.491,65.1667,4.7842,79500.0,0.0,77.6367,0.0,220848.0,0.0,0.2208,0.0,17408.0,0.0,1.0,0.0,0.0982,0.0015
+concept_drift,DERPP300,3,53.7202,0.5519,33.1019,1.6612,67.0,4.7081,84300.0,0.0,82.3242,0.0,225648.0,0.0,0.2256,0.0,17408.0,0.0,1.0,0.0,0.1767,0.0175

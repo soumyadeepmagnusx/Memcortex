@@ -16,7 +16,7 @@ class OnlineEWC(MLPContinualLearner):
     def __init__(
         self,
         *args: Any,
-        ewc_lambda: float = 40.0,
+        ewc_lambda: float = 10.0,
         fisher_decay: float = 0.85,
         fisher_samples: int = 512,
         **kwargs: Any,
@@ -78,10 +78,10 @@ class OnlineEWC(MLPContinualLearner):
             self.b2,
         )
         gamma = np.float32(self.fisher_decay)
-        self.f_w1 = np.minimum(np.float32(100.0), gamma * self.f_w1 + fw1)
-        self.f_b1 = np.minimum(np.float32(100.0), gamma * self.f_b1 + fb1)
-        self.f_w2 = np.minimum(np.float32(100.0), gamma * self.f_w2 + fw2)
-        self.f_b2 = np.minimum(np.float32(100.0), gamma * self.f_b2 + fb2)
+        self.f_w1 = np.minimum(np.float32(0.5), gamma * self.f_w1 + fw1)
+        self.f_b1 = np.minimum(np.float32(0.5), gamma * self.f_b1 + fb1)
+        self.f_w2 = np.minimum(np.float32(0.5), gamma * self.f_w2 + fw2)
+        self.f_b2 = np.minimum(np.float32(0.5), gamma * self.f_b2 + fb2)
 
         np.copyto(self.a_w1, self.w1)
         np.copyto(self.a_b1, self.b1)

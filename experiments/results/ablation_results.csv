@@ -1,0 +1,6 @@
+variant,n_seeds,final_avg_task_acc_pct_mean,final_avg_task_acc_pct_std,forgetting_pp_mean,forgetting_pp_std,bwt_pp_mean,active_sparsity_pct,episodic_bytes,episodic_kib,total_resident_bytes,total_resident_mb,ops_per_image,cpu_time_s_mean,cpu_time_s_std
+full,3,88.6801,0.324,4.6492,0.3184,-4.6492,1.7578,63120,61.6406,920208,0.9202,100858,6.3635,0.347
+no_sleep,3,84.7928,0.733,14.0356,0.6441,-14.0356,1.7578,63120,61.6406,920208,0.9202,100858,4.9271,0.0775
+no_kwta,3,70.9621,0.4167,13.0662,1.0008,-13.0662,50.0,63120,61.6406,920208,0.9202,110738,36.2632,0.3895
+no_metaplasticity,3,87.4329,0.6416,7.7611,0.7053,-7.7611,1.7578,63120,61.6406,920208,0.9202,100858,6.0962,0.0345
+no_dual_readout,3,88.652,0.1466,4.297,0.1561,-4.297,1.7578,63120,61.6406,920208,0.9202,100858,5.8621,0.0568

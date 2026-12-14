@@ -359,9 +359,9 @@ def build_learner(
     if name == "NaiveSGD":
         return NaiveSGD(**common_kwargs)
     if name == "OnlineEWC":
-        return OnlineEWC(**common_kwargs, ewc_lambda=40.0)
+        return OnlineEWC(**common_kwargs, ewc_lambda=10.0)
     if name == "OnlineSI":
-        return OnlineSI(**common_kwargs, si_lambda=2.0)
+        return OnlineSI(**common_kwargs, si_lambda=0.5, damping=0.1)
     if name == "LwF":
         return LwF(**common_kwargs, distill_temp=2.0, distill_weight=1.0)
     if name == "BudgetedReplay":
