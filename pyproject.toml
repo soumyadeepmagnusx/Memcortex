@@ -59,6 +59,9 @@ src = ["src", "tests", "baselines", "experiments", "examples"]
 [tool.ruff.lint]
 select = ["E", "F", "I", "W", "B", "UP", "NPY", "RUF"]
 
+[tool.ruff.lint.per-file-ignores]
+"experiments/*.py" = ["E402"]
+
 [tool.ruff.lint.isort]
 known-first-party = ["memcortex"]
 
