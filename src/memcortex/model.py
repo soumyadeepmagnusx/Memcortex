@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
-from typing import Any
+import json
+import os
+from pathlib import Path
+from typing import Any, cast
 
 import numpy as np
 from numpy.typing import ArrayLike, NDArray
@@ -11,6 +14,18 @@ from memcortex.config import EPISODIC_HARD_LIMIT_BYTES, RESIDENT_HARD_LIMIT_BYTE
 from memcortex.encoder import EncodedSDR, KWTASparseEncoder, validate_feature_batch
 from memcortex.memory import EpisodicMemoryStore
 from memcortex.plasticity import MetaplasticConsolidator
+
+_CKPT_FORMAT_VERSION = "memcortex-ckpt-v1"
+
+
+def _encode_utf8_array(text: str) -> NDArray[np.uint8]:
+    """Encode a UTF-8 string into a pickle-free uint8 NumPy array."""
+    return np.frombuffer(text.encode("utf-8"), dtype=np.uint8).copy()
+
+
+def _decode_utf8_array(arr: NDArray[np.uint8]) -> str:
+    """Decode a UTF-8 uint8 NumPy array back into a Python string."""
+    return bytes(np.asarray(arr, dtype=np.uint8)).decode("utf-8")
 
 
 def _validate_labels(y: ArrayLike, expected_len: int, n_classes: int) -> NDArray[np.int64]:
@@ -325,3 +340,105 @@ class DualPathwayModel:
             "resident_bytes": self.resident_bytes(),
             "ops_per_image": self.active_synaptic_ops_per_image(),
         }
+
+    def save(self, path: str | Path) -> Path:
+        """Persist full model weights, episodic store, config, and RNG state as pickle-free .npz."""
+        out_path = Path(path)
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        tmp_path = out_path.with_name(f".{out_path.name}.tmp.{os.getpid()}")
+
+        payload: dict[str, NDArray[Any]] = {
+            "format_version": _encode_utf8_array(_CKPT_FORMAT_VERSION),
+            "config_json": _encode_utf8_array(self.config.to_json()),
+            "rng_state_json": _encode_utf8_array(json.dumps(self._rng.bit_generator.state)),
+            "train_ops_stats_json": _encode_utf8_array(json.dumps(self.train_ops_stats)),
+            "encoder_indptr": self.encoder.indptr,
+            "encoder_indices": self.encoder.indices,
+            "encoder_weights": self.encoder.weights,
+            "ep_patterns": self.memory.patterns,
+            "ep_labels": self.memory.labels,
+            "ep_counts": self.memory.counts,
+            "ep_valid": self.memory.valid,
+            "ep_counters": np.array(
+                [
+                    self.memory.writes_accepted,
+                    self.memory.merges_consolidated,
+                    self.memory.evictions,
+                ],
+                dtype=np.int64,
+            ),
+            "w_slow": self.plasticity.w_slow,
+            "b_slow": self.plasticity.b_slow,
+            "w_anchor": self.plasticity.w_anchor,
+            "b_anchor": self.plasticity.b_anchor,
+            "omega": self.plasticity.omega,
+            "omega_b": self.plasticity.omega_b,
+            "seen_mask": self.plasticity.seen_mask,
+            "class_seen_total": self.plasticity.class_seen_total,
+        }
+
+        try:
+            with tmp_path.open("wb") as fh:
+                savez_fn = cast(Any, np.savez)
+                savez_fn(fh, allow_pickle=False, **payload)
+            os.replace(tmp_path, out_path)
+        finally:
+            if tmp_path.exists():
+                tmp_path.unlink(missing_ok=True)
+        return out_path
+
+    @classmethod
+    def load(cls, path: str | Path) -> DualPathwayModel:
+        """Restore a checkpoint saved by :meth:`save` with ``allow_pickle=False``."""
+        in_path = Path(path)
+        with np.load(in_path, allow_pickle=False) as archive:
+            if "format_version" not in archive:
+                raise ValueError(f"Invalid checkpoint archive (missing format_version): {in_path}")
+            version = _decode_utf8_array(archive["format_version"])
+            if version != _CKPT_FORMAT_VERSION:
+                raise ValueError(
+                    f"Unsupported checkpoint version {version!r}, expected {_CKPT_FORMAT_VERSION!r}"
+                )
+
+            config = Config.from_json(_decode_utf8_array(archive["config_json"]))
+            model = cls(config)
+
+            model.encoder.indptr = np.array(archive["encoder_indptr"], dtype=np.int32, copy=True)
+            idx_dtype = np.int16 if config.input_dim <= 32_767 else np.int32
+            model.encoder.indices = np.array(archive["encoder_indices"], dtype=idx_dtype, copy=True)
+            model.encoder.weights = np.array(
+                archive["encoder_weights"], dtype=np.float32, copy=True
+            )
+
+            np.copyto(model.memory.patterns, archive["ep_patterns"])
+            np.copyto(model.memory.labels, archive["ep_labels"])
+            np.copyto(model.memory.counts, archive["ep_counts"])
+            np.copyto(model.memory.valid, archive["ep_valid"])
+            ep_counters = np.asarray(archive["ep_counters"], dtype=np.int64)
+            model.memory.writes_accepted = int(ep_counters[0])
+            model.memory.merges_consolidated = int(ep_counters[1])
+            model.memory.evictions = int(ep_counters[2])
+
+            np.copyto(model.plasticity.w_slow, archive["w_slow"])
+            np.copyto(model.plasticity.b_slow, archive["b_slow"])
+            np.copyto(model.plasticity.w_anchor, archive["w_anchor"])
+            np.copyto(model.plasticity.b_anchor, archive["b_anchor"])
+            np.copyto(model.plasticity.omega, archive["omega"])
+            np.copyto(model.plasticity.omega_b, archive["omega_b"])
+            np.copyto(model.plasticity.seen_mask, archive["seen_mask"])
+            np.copyto(model.plasticity.class_seen_total, archive["class_seen_total"])
+
+            rng_state = json.loads(_decode_utf8_array(archive["rng_state_json"]))
+            if not isinstance(rng_state, dict) or rng_state.get("bit_generator") != "PCG64":
+                raise ValueError(
+                    f"Unsupported bit generator in checkpoint: {rng_state!r}"
+                )
+            bit_gen = np.random.PCG64()
+            bit_gen.state = cast(Any, rng_state)
+            model._rng = np.random.Generator(bit_gen)
+
+            raw_stats = json.loads(_decode_utf8_array(archive["train_ops_stats_json"]))
+            model.train_ops_stats = {str(k): int(v) for k, v in raw_stats.items()}
+
+        model._assert_memory_budgets()
+        return model
