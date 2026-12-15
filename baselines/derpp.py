@@ -13,6 +13,7 @@ from baselines.base import (
     mlp_forward_logits_njit,
 )
 from baselines.replay import ReservoirReplayLearner
+from memcortex.config import _require_float
 
 
 class DERPP300(ReservoirReplayLearner):
@@ -27,8 +28,8 @@ class DERPP300(ReservoirReplayLearner):
         **kwargs: Any,
     ) -> None:
         super().__init__(*args, buffer_capacity=buffer_capacity, **kwargs)
-        self.alpha = float(alpha)
-        self.beta = float(beta)
+        self.alpha = _require_float("alpha", alpha, min_value=0.0)
+        self.beta = _require_float("beta", beta, min_value=0.0)
         self.buf_logits = np.zeros((self.buffer_capacity, self.n_classes), dtype=np.float32)
 
     def _compute_batch_grads(
@@ -58,12 +59,8 @@ class DERPP300(ReservoirReplayLearner):
             1.0,
         )
         if self._has_old_samples:
-            valid_idx = np.flatnonzero(self.buf_valid == 1)
-            if valid_idx.size > 0:
-                n_pick = self.replay_batch_size
-                pick_mse = self._rng.choice(
-                    valid_idx, size=n_pick, replace=(valid_idx.size < n_pick)
-                )
+            pick_mse = self._sample_slot_indices(self.replay_batch_size)
+            if pick_mse is not None:
                 rx_mse = np.ascontiguousarray(self.buf_x[pick_mse], dtype=np.float32)
                 rz_mse = np.ascontiguousarray(self.buf_logits[pick_mse], dtype=np.float32)
                 mlp_backward_mse_logits_njit(
@@ -80,9 +77,8 @@ class DERPP300(ReservoirReplayLearner):
                     self.alpha,
                 )
 
-                pick_ce = self._rng.choice(
-                    valid_idx, size=n_pick, replace=(valid_idx.size < n_pick)
-                )
+                pick_ce = self._sample_slot_indices(self.replay_batch_size)
+                assert pick_ce is not None
                 rx_ce = np.ascontiguousarray(self.buf_x[pick_ce], dtype=np.float32)
                 ry_ce = np.ascontiguousarray(self.buf_y[pick_ce], dtype=np.int64)
                 mlp_backward_ce_njit(

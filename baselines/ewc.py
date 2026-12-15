@@ -7,7 +7,8 @@ from typing import Any
 import numpy as np
 from numpy.typing import NDArray
 
-from baselines.base import MLPContinualLearner, mlp_fisher_diag_njit
+from baselines.base import MLPContinualLearner, _sum_nbytes, mlp_fisher_diag_njit
+from memcortex.config import _require_float, _require_int
 
 
 class OnlineEWC(MLPContinualLearner):
@@ -22,9 +23,11 @@ class OnlineEWC(MLPContinualLearner):
         **kwargs: Any,
     ) -> None:
         super().__init__(*args, **kwargs)
-        self.ewc_lambda = float(ewc_lambda)
-        self.fisher_decay = float(fisher_decay)
-        self.fisher_samples = int(fisher_samples)
+        self.ewc_lambda = _require_float("ewc_lambda", ewc_lambda, min_value=0.0)
+        self.fisher_decay = _require_float(
+            "fisher_decay", fisher_decay, min_value=0.0, inclusive_min=False, max_value=1.0
+        )
+        self.fisher_samples = _require_int("fisher_samples", fisher_samples, min_value=1)
 
         self.f_w1 = np.zeros_like(self.w1)
         self.f_b1 = np.zeros_like(self.b1)
@@ -89,7 +92,7 @@ class OnlineEWC(MLPContinualLearner):
         np.copyto(self.a_b2, self.b2)
 
     def _extra_slow_bytes(self) -> int:
-        arrays = (
+        return _sum_nbytes(
             self.f_w1,
             self.f_b1,
             self.f_w2,
@@ -99,4 +102,3 @@ class OnlineEWC(MLPContinualLearner):
             self.a_w2,
             self.a_b2,
         )
-        return sum(int(arr.nbytes) for arr in arrays)

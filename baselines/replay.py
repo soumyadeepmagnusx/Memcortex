@@ -7,7 +7,8 @@ from typing import Any
 import numpy as np
 from numpy.typing import NDArray
 
-from baselines.base import MLPContinualLearner, mlp_backward_ce_njit
+from baselines.base import MLPContinualLearner, _sum_nbytes, mlp_backward_ce_njit
+from memcortex.config import _require_int
 
 
 class ReservoirReplayLearner(MLPContinualLearner):
@@ -21,10 +22,8 @@ class ReservoirReplayLearner(MLPContinualLearner):
         **kwargs: Any,
     ) -> None:
         super().__init__(*args, **kwargs)
-        if buffer_capacity < 1:
-            raise ValueError(f"buffer_capacity must be >= 1, got {buffer_capacity}")
-        self.buffer_capacity = int(buffer_capacity)
-        self.replay_batch_size = int(replay_batch_size)
+        self.buffer_capacity = _require_int("buffer_capacity", buffer_capacity, min_value=1)
+        self.replay_batch_size = _require_int("replay_batch_size", replay_batch_size, min_value=1)
 
         self.buf_x = np.zeros((self.buffer_capacity, self.input_dim), dtype=np.float32)
         self.buf_y = np.full(self.buffer_capacity, -1, dtype=np.int64)
@@ -36,14 +35,22 @@ class ReservoirReplayLearner(MLPContinualLearner):
         del x, y
         self._has_old_samples = bool(np.any(self.buf_valid > 0))
 
+    def _sample_slot_indices(self, n_pick: int) -> NDArray[np.intp] | None:
+        valid_idx = np.flatnonzero(self.buf_valid == 1)
+        if valid_idx.size == 0:
+            return None
+        return np.asarray(
+            self._rng.choice(valid_idx, size=n_pick, replace=(valid_idx.size < n_pick)),
+            dtype=np.intp,
+        )
+
     def _sample_buffer(
         self,
         n_pick: int,
     ) -> tuple[NDArray[np.float32], NDArray[np.int64]] | None:
-        valid_idx = np.flatnonzero(self.buf_valid == 1)
-        if valid_idx.size == 0:
+        pick = self._sample_slot_indices(n_pick)
+        if pick is None:
             return None
-        pick = self._rng.choice(valid_idx, size=n_pick, replace=(valid_idx.size < n_pick))
         return (
             np.ascontiguousarray(self.buf_x[pick], dtype=np.float32),
             np.ascontiguousarray(self.buf_y[pick], dtype=np.int64),
@@ -114,7 +121,7 @@ class ReservoirReplayLearner(MLPContinualLearner):
         self._insert_into_reservoir(x, y)
 
     def _episodic_bytes(self) -> int:
-        return int(self.buf_x.nbytes + self.buf_y.nbytes + self.buf_valid.nbytes)
+        return _sum_nbytes(self.buf_x, self.buf_y, self.buf_valid)
 
 
 class Replay300(ReservoirReplayLearner):

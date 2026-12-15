@@ -7,7 +7,8 @@ from typing import Any
 import numpy as np
 from numpy.typing import NDArray
 
-from baselines.base import MLPContinualLearner
+from baselines.base import MLPContinualLearner, _sum_nbytes
+from memcortex.config import _require_float
 
 
 class OnlineSI(MLPContinualLearner):
@@ -21,8 +22,8 @@ class OnlineSI(MLPContinualLearner):
         **kwargs: Any,
     ) -> None:
         super().__init__(*args, **kwargs)
-        self.si_lambda = float(si_lambda)
-        self.damping = float(damping)
+        self.si_lambda = _require_float("si_lambda", si_lambda, min_value=0.0)
+        self.damping = _require_float("damping", damping, min_value=0.0, inclusive_min=False)
 
         self.omega_w1 = np.zeros_like(self.w1)
         self.omega_b1 = np.zeros_like(self.b1)
@@ -57,6 +58,7 @@ class OnlineSI(MLPContinualLearner):
 
     def _before_task(self, x: NDArray[np.float32], y: NDArray[np.int64]) -> None:
         del x, y
+        self._last_grads = None
         self.path_w1.fill(0.0)
         self.path_b1.fill(0.0)
         self.path_w2.fill(0.0)
@@ -126,7 +128,7 @@ class OnlineSI(MLPContinualLearner):
             np.copyto(anchor, cur)
 
     def _extra_slow_bytes(self) -> int:
-        arrays = (
+        return _sum_nbytes(
             self.omega_w1,
             self.omega_b1,
             self.omega_w2,
@@ -148,4 +150,3 @@ class OnlineSI(MLPContinualLearner):
             self._prev_w2,
             self._prev_b2,
         )
-        return sum(int(arr.nbytes) for arr in arrays)

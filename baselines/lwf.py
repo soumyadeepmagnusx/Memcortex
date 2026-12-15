@@ -7,7 +7,13 @@ from typing import Any
 import numpy as np
 from numpy.typing import NDArray
 
-from baselines.base import MLPContinualLearner, mlp_backward_kd_njit, mlp_forward_logits_njit
+from baselines.base import (
+    MLPContinualLearner,
+    _sum_nbytes,
+    mlp_backward_kd_njit,
+    mlp_forward_logits_njit,
+)
+from memcortex.config import _require_float
 
 
 class LwF(MLPContinualLearner):
@@ -21,8 +27,10 @@ class LwF(MLPContinualLearner):
         **kwargs: Any,
     ) -> None:
         super().__init__(*args, **kwargs)
-        self.distill_temp = float(distill_temp)
-        self.distill_weight = float(distill_weight)
+        self.distill_temp = _require_float(
+            "distill_temp", distill_temp, min_value=0.0, inclusive_min=False
+        )
+        self.distill_weight = _require_float("distill_weight", distill_weight, min_value=0.0)
 
         self.teacher_w1 = self.w1.copy()
         self.teacher_b1 = self.b1.copy()
@@ -81,11 +89,10 @@ class LwF(MLPContinualLearner):
         return dw1, db1, dw2, db2
 
     def _extra_slow_bytes(self) -> int:
-        arrays = (
+        return _sum_nbytes(
             self.teacher_w1,
             self.teacher_b1,
             self.teacher_w2,
             self.teacher_b2,
             self.old_mask,
         )
-        return sum(int(arr.nbytes) for arr in arrays)

@@ -8,9 +8,16 @@ from typing import Any
 import numpy as np
 from numpy.typing import ArrayLike, NDArray
 
+from memcortex._math import masked_softmax
 from memcortex._numba import njit
+from memcortex.config import _require_float, _require_int
 from memcortex.encoder import validate_feature_batch
 from memcortex.model import _validate_labels
+
+
+def _sum_nbytes(*arrays: NDArray[Any]) -> int:
+    """Return exact cumulative byte size across a sequence of resident NumPy arrays."""
+    return sum(int(arr.nbytes) for arr in arrays)
 
 
 def mlp_forward_logits_njit(
@@ -20,7 +27,7 @@ def mlp_forward_logits_njit(
     w2: NDArray[np.float32],
     b2: NDArray[np.float32],
 ) -> NDArray[np.float32]:
-    """Stateless 2-layer ReLU MLP forward pass producing class logits via BLAS."""
+    """BLAS-accelerated 2-layer ReLU MLP forward pass producing class logits."""
     h = np.maximum(np.float32(0.0), x @ w1 + b1)
     return np.asarray(h @ w2 + b2, dtype=np.float32)
 
@@ -354,18 +361,21 @@ class MLPContinualLearner(ContinualLearner):
         batch_size: int = 64,
         seed: int = 42,
     ) -> None:
-        if input_dim < 1 or n_classes < 2 or hidden_dim < 1:
-            raise ValueError("input_dim >= 1, n_classes >= 2, and hidden_dim >= 1 required")
-        self.input_dim = int(input_dim)
-        self.n_classes = int(n_classes)
-        self.hidden_dim = int(hidden_dim)
-        self.lr = float(lr)
-        self.momentum = float(momentum)
-        self.l2 = float(l2)
-        self.default_epochs = int(epochs)
-        self.batch_size = int(batch_size)
-        self.seed = int(seed)
-        self._rng = np.random.default_rng(seed)
+        input_dim = _require_int("input_dim", input_dim, min_value=1)
+        n_classes = _require_int("n_classes", n_classes, min_value=2)
+        hidden_dim = _require_int("hidden_dim", hidden_dim, min_value=1)
+        self.input_dim = input_dim
+        self.n_classes = n_classes
+        self.hidden_dim = hidden_dim
+        self.lr = _require_float("lr", lr, min_value=0.0, inclusive_min=False)
+        self.momentum = _require_float(
+            "momentum", momentum, min_value=0.0, max_value=1.0, inclusive_max=False
+        )
+        self.l2 = _require_float("l2", l2, min_value=0.0)
+        self.default_epochs = _require_int("epochs", epochs, min_value=1)
+        self.batch_size = _require_int("batch_size", batch_size, min_value=1)
+        self.seed = _require_int("seed", seed, min_value=0)
+        self._rng = np.random.default_rng(self.seed)
 
         scale1 = np.float32(np.sqrt(2.0 / float(input_dim)))
         scale2 = np.float32(np.sqrt(2.0 / float(hidden_dim)))
@@ -513,13 +523,7 @@ class MLPContinualLearner(ContinualLearner):
                 dtype=np.float32,
             )
         logits = mlp_forward_logits_njit(x_f32, self.w1, self.b1, self.w2, self.b2)
-        unseen = self.seen_mask == 0
-        logits[:, unseen] = np.float32(-1e9)
-        shifted = logits - logits.max(axis=1, keepdims=True)
-        probs = np.exp(shifted)
-        probs[:, unseen] = np.float32(0.0)
-        denom = np.maximum(probs.sum(axis=1, keepdims=True), np.float32(1e-12))
-        return np.asarray(probs / denom, dtype=np.float32)
+        return masked_softmax(logits, self.seen_mask == 0, inplace=True)
 
     def predict(self, x: ArrayLike) -> NDArray[np.int64]:
         probs = self.predict_proba(x)
@@ -559,16 +563,16 @@ class MLPContinualLearner(ContinualLearner):
         }
 
     def _model_param_bytes(self) -> int:
-        return int(
-            self.w1.nbytes
-            + self.b1.nbytes
-            + self.w2.nbytes
-            + self.b2.nbytes
-            + self.vw1.nbytes
-            + self.vb1.nbytes
-            + self.vw2.nbytes
-            + self.vb2.nbytes
-            + self.seen_mask.nbytes
+        return _sum_nbytes(
+            self.w1,
+            self.b1,
+            self.w2,
+            self.b2,
+            self.vw1,
+            self.vb1,
+            self.vw2,
+            self.vb2,
+            self.seen_mask,
         )
 
     def _extra_slow_bytes(self) -> int:
