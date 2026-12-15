@@ -11,6 +11,7 @@ from memcortex.encoder import EncodedSDR, KWTASparseEncoder
 from memcortex.memory import EpisodicMemoryStore
 from memcortex.model import DualPathwayModel
 from memcortex.plasticity import MetaplasticConsolidator
+from memcortex.protocol import ContinualLearnerProtocol
 
 MemCortex = DualPathwayModel
 MemCortexConfig = Config
@@ -21,6 +22,7 @@ __all__ = [
     "EPISODIC_HARD_LIMIT_BYTES",
     "RESIDENT_HARD_LIMIT_BYTES",
     "Config",
+    "ContinualLearnerProtocol",
     "DualPathwayModel",
     "EncodedSDR",
     "EpisodicMemoryStore",

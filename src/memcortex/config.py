@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import math
 from collections.abc import Mapping
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, fields
 from pathlib import Path
 from typing import Any
 
@@ -13,8 +13,51 @@ EPISODIC_HARD_LIMIT_BYTES = 65_536
 RESIDENT_HARD_LIMIT_BYTES = 4_000_000
 
 
-def _is_finite_float(value: float) -> bool:
+def _is_finite_float(value: Any) -> bool:
     return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
+
+
+def _require_int(
+    name: str,
+    value: Any,
+    *,
+    min_value: int | None = None,
+    max_value: int | None = None,
+    inclusive_max: bool = True,
+) -> int:
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise ValueError(f"{name} must be an integer, got {value!r}")
+    if min_value is not None and value < min_value:
+        raise ValueError(f"{name} must be >= {min_value}, got {value!r}")
+    if max_value is not None:
+        if inclusive_max and value > max_value:
+            raise ValueError(f"{name} must be <= {max_value}, got {value!r}")
+        if not inclusive_max and value >= max_value:
+            raise ValueError(f"{name} must be < {max_value}, got {value!r}")
+    return value
+
+
+def _require_float(
+    name: str,
+    value: Any,
+    *,
+    min_value: float | None = None,
+    inclusive_min: bool = True,
+    max_value: float | None = None,
+    inclusive_max: bool = True,
+) -> float:
+    if not _is_finite_float(value):
+        raise ValueError(f"{name} must be finite, got {value!r}")
+    val = float(value)
+    if min_value is not None:
+        if (inclusive_min and val < min_value) or (not inclusive_min and val <= min_value):
+            op = ">=" if inclusive_min else ">"
+            raise ValueError(f"{name} must be {op} {min_value}, got {value!r}")
+    if max_value is not None:
+        if (inclusive_max and val > max_value) or (not inclusive_max and val >= max_value):
+            op = "<=" if inclusive_max else "<"
+            raise ValueError(f"{name} must be {op} {max_value}, got {value!r}")
+    return val
 
 
 @dataclass
@@ -63,128 +106,111 @@ class Config:
         self._validate_slow_pathway()
 
     def _validate_geometry(self) -> None:
-        if isinstance(self.input_dim, bool) or self.input_dim < 1:
-            raise ValueError(f"input_dim must be a positive integer, got {self.input_dim!r}")
-        if isinstance(self.n_classes, bool) or self.n_classes < 2:
-            raise ValueError(f"n_classes must be >= 2, got {self.n_classes!r}")
-        if isinstance(self.sdr_dim, bool) or self.sdr_dim < 64 or self.sdr_dim % 64 != 0:
-            raise ValueError(
-                f"sdr_dim must be a positive multiple of 64, got {self.sdr_dim!r}"
-            )
-        if isinstance(self.k_active, bool) or not (1 <= self.k_active < self.sdr_dim):
-            raise ValueError(
-                f"k_active must satisfy 1 <= k_active < sdr_dim ({self.sdr_dim}), "
-                f"got {self.k_active!r}"
-            )
+        _require_int("input_dim", self.input_dim, min_value=1)
+        _require_int("n_classes", self.n_classes, min_value=2)
+        _require_int("sdr_dim", self.sdr_dim, min_value=64)
+        if self.sdr_dim % 64 != 0:
+            raise ValueError(f"sdr_dim must be a positive multiple of 64, got {self.sdr_dim!r}")
+        _require_int(
+            "k_active",
+            self.k_active,
+            min_value=1,
+            max_value=self.sdr_dim,
+            inclusive_max=False,
+        )
         if self.spatial_shape is not None:
-            if len(self.spatial_shape) != 2:
+            if not isinstance(self.spatial_shape, tuple) or len(self.spatial_shape) != 2:
                 raise ValueError(
                     f"spatial_shape must be a 2-tuple (H, W) or None, got {self.spatial_shape!r}"
                 )
             h, w = self.spatial_shape
-            if h < 1 or w < 1 or h * w != self.input_dim:
+            _require_int("spatial_shape[0]", h, min_value=1)
+            _require_int("spatial_shape[1]", w, min_value=1)
+            if h * w != self.input_dim:
                 raise ValueError(
                     f"spatial_shape {self.spatial_shape!r} must have positive dims with "
                     f"H * W == input_dim ({self.input_dim})"
                 )
-        if len(self.patch_sizes) == 0 or any(p < 1 for p in self.patch_sizes):
+        if not isinstance(self.patch_sizes, tuple) or len(self.patch_sizes) == 0:
             raise ValueError(
                 f"patch_sizes must be non-empty positive ints, got {self.patch_sizes!r}"
             )
-        if not (_is_finite_float(self.global_fraction) and 0.0 <= self.global_fraction <= 1.0):
-            raise ValueError(f"global_fraction must be in [0, 1], got {self.global_fraction!r}")
-        if not (_is_finite_float(self.gabor_fraction) and 0.0 <= self.gabor_fraction <= 1.0):
-            raise ValueError(f"gabor_fraction must be in [0, 1], got {self.gabor_fraction!r}")
-        if self.fan_in < 1:
-            raise ValueError(f"fan_in must be >= 1, got {self.fan_in!r}")
-        if not (_is_finite_float(self.eps_norm) and self.eps_norm > 0.0):
-            raise ValueError(f"eps_norm must be finite and > 0, got {self.eps_norm!r}")
+        for p in self.patch_sizes:
+            _require_int("patch_sizes entry", p, min_value=1)
+        _require_float("global_fraction", self.global_fraction, min_value=0.0, max_value=1.0)
+        _require_float("gabor_fraction", self.gabor_fraction, min_value=0.0, max_value=1.0)
+        _require_int("fan_in", self.fan_in, min_value=1)
+        _require_float("eps_norm", self.eps_norm, min_value=0.0, inclusive_min=False)
+        if not isinstance(self.graded_sdr, bool):
+            raise ValueError(f"graded_sdr must be bool, got {self.graded_sdr!r}")
 
     def _validate_episodic(self) -> None:
-        if self.episodic_max_bytes <= 0 or self.episodic_max_bytes > EPISODIC_HARD_LIMIT_BYTES:
-            raise ValueError(
-                f"episodic_max_bytes must be in (0, {EPISODIC_HARD_LIMIT_BYTES}], "
-                f"got {self.episodic_max_bytes!r}"
-            )
-        if self.episodic_capacity < 1:
-            raise ValueError(f"episodic_capacity must be >= 1, got {self.episodic_capacity!r}")
+        _require_int(
+            "episodic_max_bytes",
+            self.episodic_max_bytes,
+            min_value=1,
+            max_value=EPISODIC_HARD_LIMIT_BYTES,
+        )
+        _require_int("episodic_capacity", self.episodic_capacity, min_value=1)
         est_bytes = self.estimated_episodic_bytes()
         if est_bytes > self.episodic_max_bytes:
             raise ValueError(
                 f"Episodic store footprint ({est_bytes} bytes) exceeds episodic_max_bytes "
                 f"({self.episodic_max_bytes} bytes)"
             )
-        if not (_is_finite_float(self.episodic_temperature) and self.episodic_temperature > 0.0):
-            raise ValueError(
-                f"episodic_temperature must be finite and > 0, got {self.episodic_temperature!r}"
-            )
-        if not (
-            _is_finite_float(self.episodic_merge_threshold)
-            and 0.0 < self.episodic_merge_threshold <= 1.0
-        ):
-            raise ValueError(
-                "episodic_merge_threshold must be in (0, 1], "
-                f"got {self.episodic_merge_threshold!r}"
-            )
-        if self.episodic_top_k < 1:
-            raise ValueError(f"episodic_top_k must be >= 1, got {self.episodic_top_k!r}")
-        if not (
-            _is_finite_float(self.episodic_blend_weight)
-            and 0.0 <= self.episodic_blend_weight <= 1.0
-        ):
-            raise ValueError(
-                f"episodic_blend_weight must be in [0, 1], got {self.episodic_blend_weight!r}"
-            )
-        if not (_is_finite_float(self.episodic_sim_floor) and 0.0 <= self.episodic_sim_floor < 1.0):
-            raise ValueError(
-                f"episodic_sim_floor must be in [0, 1), got {self.episodic_sim_floor!r}"
-            )
-        if not (_is_finite_float(self.episodic_sim_scale) and self.episodic_sim_scale > 0.0):
-            raise ValueError(
-                f"episodic_sim_scale must be finite and > 0, got {self.episodic_sim_scale!r}"
-            )
-        if self.episodic_insert_limit < 1:
-            raise ValueError(
-                f"episodic_insert_limit must be >= 1, got {self.episodic_insert_limit!r}"
-            )
+        _require_float(
+            "episodic_temperature", self.episodic_temperature, min_value=0.0, inclusive_min=False
+        )
+        _require_float(
+            "episodic_merge_threshold",
+            self.episodic_merge_threshold,
+            min_value=0.0,
+            inclusive_min=False,
+            max_value=1.0,
+        )
+        _require_int("episodic_top_k", self.episodic_top_k, min_value=1)
+        _require_float(
+            "episodic_blend_weight", self.episodic_blend_weight, min_value=0.0, max_value=1.0
+        )
+        _require_float(
+            "episodic_sim_floor",
+            self.episodic_sim_floor,
+            min_value=0.0,
+            max_value=1.0,
+            inclusive_max=False,
+        )
+        _require_float(
+            "episodic_sim_scale", self.episodic_sim_scale, min_value=0.0, inclusive_min=False
+        )
+        _require_int("episodic_insert_limit", self.episodic_insert_limit, min_value=1)
 
     def _validate_slow_pathway(self) -> None:
-        if not (_is_finite_float(self.slow_lr) and self.slow_lr > 0.0):
-            raise ValueError(f"slow_lr must be finite and > 0, got {self.slow_lr!r}")
-        if not (_is_finite_float(self.slow_lr_decay) and 0.0 < self.slow_lr_decay <= 1.0):
-            raise ValueError(f"slow_lr_decay must be in (0, 1], got {self.slow_lr_decay!r}")
-        if not (_is_finite_float(self.slow_l2) and self.slow_l2 >= 0.0):
-            raise ValueError(f"slow_l2 must be finite and >= 0, got {self.slow_l2!r}")
-        if not (
-            _is_finite_float(self.metaplasticity_strength) and self.metaplasticity_strength >= 0.0
-        ):
-            raise ValueError(
-                "metaplasticity_strength must be finite and >= 0, "
-                f"got {self.metaplasticity_strength!r}"
-            )
-        if not (_is_finite_float(self.neuromod_gain) and 0.0 <= self.neuromod_gain <= 2.0):
-            raise ValueError(
-                f"neuromod_gain must be in [0, 2], got {self.neuromod_gain!r}"
-            )
-        if not (_is_finite_float(self.importance_decay) and 0.0 <= self.importance_decay <= 1.0):
-            raise ValueError(f"importance_decay must be in [0, 1], got {self.importance_decay!r}")
-        if self.epochs < 1:
-            raise ValueError(f"epochs must be >= 1, got {self.epochs!r}")
-        if self.batch_size < 1:
-            raise ValueError(f"batch_size must be >= 1, got {self.batch_size!r}")
-        if self.replay_steps < 0:
-            raise ValueError(f"replay_steps must be >= 0, got {self.replay_steps!r}")
-        if self.replay_batch_size < 1:
-            raise ValueError(f"replay_batch_size must be >= 1, got {self.replay_batch_size!r}")
-        if self.replay_noise_bits < 0 or self.replay_noise_bits >= self.k_active:
-            raise ValueError(
-                f"replay_noise_bits must be in [0, k_active), got {self.replay_noise_bits!r}"
-            )
-        if self.max_resident_bytes <= 0 or self.max_resident_bytes > RESIDENT_HARD_LIMIT_BYTES:
-            raise ValueError(
-                f"max_resident_bytes must be in (0, {RESIDENT_HARD_LIMIT_BYTES}], "
-                f"got {self.max_resident_bytes!r}"
-            )
+        _require_float("slow_lr", self.slow_lr, min_value=0.0, inclusive_min=False)
+        _require_float(
+            "slow_lr_decay", self.slow_lr_decay, min_value=0.0, inclusive_min=False, max_value=1.0
+        )
+        _require_float("slow_l2", self.slow_l2, min_value=0.0)
+        _require_float("metaplasticity_strength", self.metaplasticity_strength, min_value=0.0)
+        _require_float("neuromod_gain", self.neuromod_gain, min_value=0.0, max_value=2.0)
+        _require_float("importance_decay", self.importance_decay, min_value=0.0, max_value=1.0)
+        _require_int("epochs", self.epochs, min_value=1)
+        _require_int("batch_size", self.batch_size, min_value=1)
+        _require_int("replay_steps", self.replay_steps, min_value=0)
+        _require_int("replay_batch_size", self.replay_batch_size, min_value=1)
+        _require_int(
+            "replay_noise_bits",
+            self.replay_noise_bits,
+            min_value=0,
+            max_value=self.k_active,
+            inclusive_max=False,
+        )
+        _require_int(
+            "max_resident_bytes",
+            self.max_resident_bytes,
+            min_value=1,
+            max_value=RESIDENT_HARD_LIMIT_BYTES,
+        )
+        _require_int("seed", self.seed, min_value=0)
 
     @property
     def active_sparsity(self) -> float:
@@ -324,14 +350,26 @@ class Config:
     @classmethod
     def from_dict(cls, data: Mapping[str, Any]) -> Config:
         """Construct and validate a ``Config`` from a mapping."""
+        valid_fields = {f.name for f in fields(cls)}
+        unknown = sorted(set(data) - valid_fields)
+        if unknown:
+            raise ValueError(f"Unknown Config field(s): {unknown}")
         kwargs = dict(data)
         if kwargs.get("spatial_shape") is not None:
             shape = kwargs["spatial_shape"]
-            if len(shape) != 2:
+            if not isinstance(shape, (list, tuple)) or len(shape) != 2:
                 raise ValueError(f"spatial_shape must have length 2, got {shape!r}")
-            kwargs["spatial_shape"] = (int(shape[0]), int(shape[1]))
+            kwargs["spatial_shape"] = (
+                _require_int("spatial_shape[0]", shape[0], min_value=1),
+                _require_int("spatial_shape[1]", shape[1], min_value=1),
+            )
         if "patch_sizes" in kwargs:
-            kwargs["patch_sizes"] = tuple(int(p) for p in kwargs["patch_sizes"])
+            raw_patches = kwargs["patch_sizes"]
+            if not isinstance(raw_patches, (list, tuple)):
+                raise ValueError(f"patch_sizes must be a sequence, got {raw_patches!r}")
+            kwargs["patch_sizes"] = tuple(
+                _require_int("patch_sizes entry", p, min_value=1) for p in raw_patches
+            )
         return cls(**kwargs)
 
     @classmethod

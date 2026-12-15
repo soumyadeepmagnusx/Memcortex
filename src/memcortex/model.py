@@ -162,8 +162,23 @@ class DualPathwayModel:
             self._rng,
         )
 
-        n_epochs = self.config.epochs if epochs is None else max(1, int(epochs))
-        n_replay = self.config.replay_steps if replay_steps is None else max(0, int(replay_steps))
+        if epochs is None:
+            n_epochs = self.config.epochs
+        elif isinstance(epochs, bool) or not isinstance(epochs, int) or epochs < 1:
+            raise ValueError(f"epochs must be a positive integer, got {epochs!r}")
+        else:
+            n_epochs = epochs
+
+        if replay_steps is None:
+            n_replay = self.config.replay_steps
+        elif (
+            isinstance(replay_steps, bool)
+            or not isinstance(replay_steps, int)
+            or replay_steps < 0
+        ):
+            raise ValueError(f"replay_steps must be a non-negative integer, got {replay_steps!r}")
+        else:
+            n_replay = replay_steps
         batch_size = self.config.batch_size
 
         task_classes = {int(c) for c in np.unique(y_arr)}
