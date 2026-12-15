@@ -16,6 +16,40 @@ from memcortex.memory import EpisodicMemoryStore
 from memcortex.plasticity import MetaplasticConsolidator
 
 _CKPT_FORMAT_VERSION = "memcortex-ckpt-v1"
+_REQUIRED_CKPT_KEYS = frozenset(
+    {
+        "format_version",
+        "config_json",
+        "rng_state_json",
+        "train_ops_stats_json",
+        "encoder_indptr",
+        "encoder_indices",
+        "encoder_weights",
+        "ep_patterns",
+        "ep_labels",
+        "ep_counts",
+        "ep_valid",
+        "ep_counters",
+        "w_slow",
+        "b_slow",
+        "w_anchor",
+        "b_anchor",
+        "omega",
+        "omega_b",
+        "seen_mask",
+        "class_seen_total",
+    }
+)
+
+
+def _checked_copy(archive: Any, key: str, dst: NDArray[Any]) -> None:
+    """Validate array shape compatibility before copying checkpoint payload into ``dst``."""
+    arr = np.asarray(archive[key])
+    if arr.shape != dst.shape:
+        raise ValueError(
+            f"Checkpoint array {key!r} has shape {arr.shape}, expected {dst.shape}"
+        )
+    np.copyto(dst, arr)
 
 
 def _encode_utf8_array(text: str) -> NDArray[np.uint8]:
@@ -414,45 +448,91 @@ class DualPathwayModel:
                 raise ValueError(
                     f"Unsupported checkpoint version {version!r}, expected {_CKPT_FORMAT_VERSION!r}"
                 )
+            missing = sorted(_REQUIRED_CKPT_KEYS - set(archive.files))
+            if missing:
+                raise ValueError(f"Checkpoint archive missing required keys: {missing}")
 
             config = Config.from_json(_decode_utf8_array(archive["config_json"]))
             model = cls(config)
 
-            model.encoder.indptr = np.array(archive["encoder_indptr"], dtype=np.int32, copy=True)
+            indptr = np.array(archive["encoder_indptr"], dtype=np.int32, copy=True)
             idx_dtype = np.int16 if config.input_dim <= 32_767 else np.int32
-            model.encoder.indices = np.array(archive["encoder_indices"], dtype=idx_dtype, copy=True)
-            model.encoder.weights = np.array(
-                archive["encoder_weights"], dtype=np.float32, copy=True
-            )
+            indices = np.array(archive["encoder_indices"], dtype=idx_dtype, copy=True)
+            weights = np.array(archive["encoder_weights"], dtype=np.float32, copy=True)
+            if (
+                indptr.ndim != 1
+                or indptr.shape[0] != config.sdr_dim + 1
+                or int(indptr[0]) != 0
+                or bool(np.any(np.diff(indptr) < 0))
+            ):
+                raise ValueError(
+                    f"Corrupt encoder_indptr in checkpoint (shape={indptr.shape})"
+                )
+            if (
+                indices.ndim != 1
+                or weights.ndim != 1
+                or indices.size != weights.size
+                or int(indptr[-1]) != int(indices.size)
+            ):
+                raise ValueError(
+                    "Corrupt encoder CSR dimensions in checkpoint "
+                    f"(nnz={int(indptr[-1])}, indices={indices.size}, weights={weights.size})"
+                )
+            if indices.size > 0 and (
+                int(indices.min()) < 0
+                or int(indices.max()) >= config.input_dim
+                or not bool(np.all(np.isfinite(weights)))
+            ):
+                raise ValueError("Corrupt encoder CSR indices or non-finite weights in checkpoint")
+            model.encoder.indptr = indptr
+            model.encoder.indices = indices
+            model.encoder.weights = weights
 
-            np.copyto(model.memory.patterns, archive["ep_patterns"])
-            np.copyto(model.memory.labels, archive["ep_labels"])
-            np.copyto(model.memory.counts, archive["ep_counts"])
-            np.copyto(model.memory.valid, archive["ep_valid"])
+            _checked_copy(archive, "ep_patterns", model.memory.patterns)
+            _checked_copy(archive, "ep_labels", model.memory.labels)
+            _checked_copy(archive, "ep_counts", model.memory.counts)
+            _checked_copy(archive, "ep_valid", model.memory.valid)
+            if bool(np.any(model.memory.valid > 1)):
+                raise ValueError("Corrupt ep_valid flags in checkpoint")
+            valid_labs = model.memory.labels[model.memory.valid == 1]
+            if valid_labs.size > 0 and (
+                int(valid_labs.min()) < 0 or int(valid_labs.max()) >= config.n_classes
+            ):
+                raise ValueError("Corrupt out-of-range ep_labels in checkpoint")
+
             ep_counters = np.asarray(archive["ep_counters"], dtype=np.int64)
+            if ep_counters.shape != (3,):
+                raise ValueError(
+                    f"Checkpoint array 'ep_counters' has shape {ep_counters.shape}, expected (3,)"
+                )
             model.memory.writes_accepted = int(ep_counters[0])
             model.memory.merges_consolidated = int(ep_counters[1])
             model.memory.evictions = int(ep_counters[2])
 
-            np.copyto(model.plasticity.w_slow, archive["w_slow"])
-            np.copyto(model.plasticity.b_slow, archive["b_slow"])
-            np.copyto(model.plasticity.w_anchor, archive["w_anchor"])
-            np.copyto(model.plasticity.b_anchor, archive["b_anchor"])
-            np.copyto(model.plasticity.omega, archive["omega"])
-            np.copyto(model.plasticity.omega_b, archive["omega_b"])
-            np.copyto(model.plasticity.seen_mask, archive["seen_mask"])
-            np.copyto(model.plasticity.class_seen_total, archive["class_seen_total"])
+            _checked_copy(archive, "w_slow", model.plasticity.w_slow)
+            _checked_copy(archive, "b_slow", model.plasticity.b_slow)
+            _checked_copy(archive, "w_anchor", model.plasticity.w_anchor)
+            _checked_copy(archive, "b_anchor", model.plasticity.b_anchor)
+            _checked_copy(archive, "omega", model.plasticity.omega)
+            _checked_copy(archive, "omega_b", model.plasticity.omega_b)
+            _checked_copy(archive, "seen_mask", model.plasticity.seen_mask)
+            _checked_copy(archive, "class_seen_total", model.plasticity.class_seen_total)
 
             rng_state = json.loads(_decode_utf8_array(archive["rng_state_json"]))
             if not isinstance(rng_state, dict) or rng_state.get("bit_generator") != "PCG64":
                 raise ValueError(
                     f"Unsupported bit generator in checkpoint: {rng_state!r}"
                 )
-            bit_gen = np.random.PCG64()
-            bit_gen.state = cast(Any, rng_state)
+            try:
+                bit_gen = np.random.PCG64()
+                bit_gen.state = cast(Any, rng_state)
+            except (KeyError, TypeError, ValueError) as exc:
+                raise ValueError(f"Malformed PCG64 RNG state in checkpoint: {exc}") from exc
             model._rng = np.random.Generator(bit_gen)
 
             raw_stats = json.loads(_decode_utf8_array(archive["train_ops_stats_json"]))
+            if not isinstance(raw_stats, dict):
+                raise ValueError("Corrupt train_ops_stats_json in checkpoint")
             model.train_ops_stats = {str(k): int(v) for k, v in raw_stats.items()}
 
         model._assert_memory_budgets()

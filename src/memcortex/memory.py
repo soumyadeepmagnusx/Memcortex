@@ -8,6 +8,7 @@ import numpy as np
 from numba import prange
 from numpy.typing import NDArray
 
+from memcortex._math import masked_softmax
 from memcortex._numba import njit
 from memcortex.config import EPISODIC_HARD_LIMIT_BYTES, Config
 
@@ -150,11 +151,13 @@ class EpisodicMemoryStore:
     def per_class_counts(self) -> dict[int, int]:
         """Return exact prototype counts for each class currently stored."""
         valid_labels = self.labels[self.valid == 1]
-        counts: dict[int, int] = {}
-        for cls in np.unique(valid_labels):
-            c = int(cls)
-            counts[c] = int(np.sum(valid_labels == c))
-        return counts
+        if valid_labels.size == 0:
+            return {}
+        counts_arr = np.bincount(
+            valid_labels.astype(np.int64),
+            minlength=self.config.n_classes,
+        )
+        return {c: int(counts_arr[c]) for c in range(counts_arr.size) if counts_arr[c] > 0}
 
     def summary(self) -> dict[str, Any]:
         """Return read-only memory byte usage, utilization, and per-class prototype counts."""
@@ -197,14 +200,17 @@ class EpisodicMemoryStore:
                 c_slots = np.flatnonzero((self.valid == 1) & (self.labels == c))
 
     def _evict_from_most_overrepresented(self, exclude_class: int) -> int | None:
-        """Free one slot from the class holding the highest prototype count."""
+        """Free one slot from the class(es) holding the highest prototype count."""
         valid_idx = np.flatnonzero((self.valid == 1) & (self.labels != exclude_class))
         if valid_idx.size == 0:
             return None
         labs = self.labels[valid_idx]
         cls_counts = np.bincount(labs.astype(np.int64), minlength=self.config.n_classes)
-        over_cls = int(np.argmax(cls_counts))
-        over_slots = np.flatnonzero((self.valid == 1) & (self.labels == over_cls))
+        max_cnt = int(cls_counts.max())
+        if max_cnt <= 0:
+            return None
+        tied_classes = np.flatnonzero(cls_counts == max_cnt)
+        over_slots = np.flatnonzero((self.valid == 1) & np.isin(self.labels, tied_classes))
         if over_slots.size == 0:
             return None
         vic_slot = int(over_slots[int(np.argmin(self.counts[over_slots]))])
@@ -221,6 +227,8 @@ class EpisodicMemoryStore:
         rng: np.random.Generator,
     ) -> None:
         """Insert/consolidate bit-packed prototypes via surprise gating & balanced eviction."""
+        if labels.size == 0:
+            return
         for cls in np.unique(labels):
             seen_mask[int(cls)] = 1
         n_seen = max(1, int(seen_mask.sum()))
@@ -246,8 +254,13 @@ class EpisodicMemoryStore:
 
             n_exemplars = min(int(c_packed.shape[0]), limit)
             candidates = [cent_pat] + [c_packed[i] for i in range(n_exemplars)]
+            c_slots = np.empty(0, dtype=np.intp)
+            slots_dirty = True
+
             for cand_i, pat in enumerate(candidates):
-                c_slots = np.flatnonzero((self.valid == 1) & (self.labels == c))
+                if slots_dirty:
+                    c_slots = np.flatnonzero((self.valid == 1) & (self.labels == c))
+                    slots_dirty = False
                 surprise = 1.0
                 if c_slots.size > 0:
                     best_pos, best_ov = find_best_match_in_slots(pat, self.patterns, c_slots)
@@ -272,6 +285,7 @@ class EpisodicMemoryStore:
                         self.counts[slot] = np.float32(50.0 if cand_i == 0 else 1.0)
                         self.valid[slot] = 1
                         self.writes_accepted += 1
+                        slots_dirty = True
                         continue
 
                 if cand_i > 0 and c_slots.size > 0:
@@ -389,12 +403,6 @@ class EpisodicMemoryStore:
                 top_vals = np.partition(c_sims, c_sims.shape[1] - top_k, axis=1)[:, -top_k:]
                 ep_logits[:, c] = top_vals.mean(axis=1) / tau
 
-        shifted = ep_logits - ep_logits.max(axis=1, keepdims=True)
-        p_ep = np.exp(shifted)
-        p_ep[:, unseen_mask] = np.float32(0.0)
-        denom = np.maximum(p_ep.sum(axis=1, keepdims=True), np.float32(1e-12))
+        p_ep = masked_softmax(ep_logits, unseen_mask, inplace=True)
         peak_sim = sims.max(axis=1, keepdims=True)
-        return (
-            np.asarray(p_ep / denom, dtype=np.float32),
-            np.asarray(peak_sim, dtype=np.float32),
-        )
+        return p_ep, np.asarray(peak_sim, dtype=np.float32)

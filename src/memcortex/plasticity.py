@@ -5,6 +5,7 @@ from __future__ import annotations
 import numpy as np
 from numpy.typing import NDArray
 
+from memcortex._math import masked_softmax
 from memcortex._numba import njit
 from memcortex.config import Config
 from memcortex.encoder import EncodedSDR
@@ -205,9 +206,4 @@ class MetaplasticConsolidator:
             self.w_slow,
             self.b_slow,
         )
-        logits[:, unseen_mask] = np.float32(-1e9)
-        shifted = logits - logits.max(axis=1, keepdims=True)
-        probs = np.exp(shifted)
-        probs[:, unseen_mask] = np.float32(0.0)
-        denom = np.maximum(probs.sum(axis=1, keepdims=True), np.float32(1e-12))
-        return np.asarray(probs / denom, dtype=np.float32)
+        return masked_softmax(logits, unseen_mask, inplace=True)
