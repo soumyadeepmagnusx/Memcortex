@@ -12,7 +12,12 @@ from memcortex.__main__ import main
 
 
 def test_cli_info_and_json_output(capsys: pytest.CaptureFixture[str]) -> None:
-    """`info` and `info --json` must report zero DL frameworks and valid preset footprints."""
+    """`--version`, `info`, and `info --json` must report valid metadata and footprints."""
+    with pytest.raises(SystemExit) as exc_info:
+        main(["--version"])
+    assert exc_info.value.code == 0
+    assert "memcortex 0.1.0" in capsys.readouterr().out
+
     assert main(["info"]) == 0
     text_out = capsys.readouterr().out
     assert "MemCortex" in text_out
@@ -46,6 +51,16 @@ def test_cli_quickstart_and_benchmark_subcommands(capsys: pytest.CaptureFixture[
         "no_metaplasticity",
         "no_dual_readout",
     }
+
+    assert main(["benchmark-quick"]) == 0
+    assert "[benchmark-quick]" in capsys.readouterr().out
+
+    assert main(["benchmark-ablation"]) == 0
+    assert "[benchmark-ablation]" in capsys.readouterr().out
+
+    with pytest.raises(SystemExit) as bad_exc:
+        main(["nonexistent-subcommand"])
+    assert bad_exc.value.code == 2
 
 
 def test_runnable_examples_execute_cleanly() -> None:

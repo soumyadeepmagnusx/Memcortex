@@ -18,7 +18,7 @@ from baselines import (
     Replay300,
 )
 
-from memcortex import Config, DualPathwayModel
+from memcortex import Config, ContinualLearnerProtocol, DualPathwayModel
 
 
 def _build_all_learners(
@@ -65,6 +65,7 @@ def _snapshot_ndarrays(obj: Any) -> dict[str, bytes]:
 @pytest.mark.parametrize("name,learner", _build_all_learners())
 def test_api_parity_and_stateless_evaluation(name: str, learner: Any) -> None:
     """Every learner must share identical API signatures, keys, and stateless inference."""
+    assert isinstance(learner, ContinualLearnerProtocol)
     if name != "MemCortex":
         assert isinstance(learner, ContinualLearner)
 
@@ -143,3 +144,24 @@ def test_budgeted_replay_and_300_buffer_capacities() -> None:
     assert r300.buffer_capacity == 300
     assert d300.buffer_capacity == 300
     assert d300.resident_bytes()["episodic_bytes"] > r300.resident_bytes()["episodic_bytes"]
+
+
+def test_baselines_cold_start_and_hyperparameter_validation() -> None:
+    """Cold-start baseline predictions must be uniform; invalid params must raise ValueError."""
+    x_probe = np.zeros((3, 16), dtype=np.float32)
+    sgd = NaiveSGD(input_dim=16, n_classes=4, hidden_dim=16, seed=1)
+    cold = sgd.predict_proba(x_probe)
+    assert cold.shape == (3, 4) and np.allclose(cold, 0.25)
+
+    with pytest.raises(ValueError, match="lr"):
+        NaiveSGD(input_dim=16, n_classes=4, lr=0.0)
+    with pytest.raises(ValueError, match="ewc_lambda"):
+        OnlineEWC(input_dim=16, n_classes=4, ewc_lambda=-1.0)
+    with pytest.raises(ValueError, match="damping"):
+        OnlineSI(input_dim=16, n_classes=4, damping=0.0)
+    with pytest.raises(ValueError, match="distill_temp"):
+        LwF(input_dim=16, n_classes=4, distill_temp=0.0)
+    with pytest.raises(ValueError, match="alpha"):
+        DERPP300(input_dim=16, n_classes=4, alpha=-0.5)
+    with pytest.raises(ValueError, match="exceeds max_episodic_bytes"):
+        BudgetedReplay(input_dim=20_000, n_classes=4, max_episodic_bytes=65_536)

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Any, cast
 
 import numpy as np
 import pytest
@@ -97,3 +98,47 @@ def test_load_rejects_invalid_checkpoint(tmp_path: Path) -> None:
     np.savez(wrong_ver, format_version=np.frombuffer(b"v999", dtype=np.uint8))
     with pytest.raises(ValueError, match="Unsupported checkpoint version"):
         DualPathwayModel.load(wrong_ver)
+
+
+def test_load_rejects_corrupted_archives(tmp_path: Path) -> None:
+    """Loading truncated, shape-mismatched, or CSR-corrupted checkpoints must fail cleanly."""
+    cfg = Config.streaming(input_dim=16, n_classes=4, seed=9)
+    model = DualPathwayModel.from_config(cfg)
+    good_path = tmp_path / "good.npz"
+    model.save(good_path)
+
+    with np.load(good_path, allow_pickle=False) as arc:
+        base_payload = {k: np.array(arc[k], copy=True) for k in arc.files}
+
+    def _write_corrupt(name: str, mutator: dict[str, np.ndarray] | None, drop: str | None) -> Path:
+        d = {k: v.copy() for k, v in base_payload.items()}
+        if drop is not None:
+            d.pop(drop)
+        if mutator is not None:
+            d.update(mutator)
+        p = tmp_path / name
+        savez_fn = cast(Any, np.savez)
+        savez_fn(p, allow_pickle=False, **d)
+        return p
+
+    with pytest.raises(ValueError, match="missing required keys"):
+        DualPathwayModel.load(_write_corrupt("missing_key.npz", None, drop="ep_patterns"))
+
+    with pytest.raises(ValueError, match="expected"):
+        DualPathwayModel.load(
+            _write_corrupt("bad_shape.npz", {"w_slow": np.zeros((2, 2), dtype=np.float32)}, None)
+        )
+
+    bad_indptr = base_payload["encoder_indptr"].copy()
+    bad_indptr[-1] = bad_indptr[-1] + 5
+    with pytest.raises(ValueError, match="Corrupt encoder CSR dimensions"):
+        DualPathwayModel.load(_write_corrupt("bad_csr.npz", {"encoder_indptr": bad_indptr}, None))
+
+    bad_valid = base_payload["ep_valid"].copy()
+    bad_valid[0] = 7
+    with pytest.raises(ValueError, match="ep_valid"):
+        DualPathwayModel.load(_write_corrupt("bad_valid.npz", {"ep_valid": bad_valid}, None))
+
+    bad_rng = np.frombuffer(b'{"bit_generator": "MT19937"}', dtype=np.uint8)
+    with pytest.raises(ValueError, match="Unsupported bit generator"):
+        DualPathwayModel.load(_write_corrupt("bad_rng.npz", {"rng_state_json": bad_rng}, None))

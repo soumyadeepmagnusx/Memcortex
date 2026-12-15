@@ -379,7 +379,9 @@ class Config:
             raw = source.read_text(encoding="utf-8")
         else:
             stripped = source.lstrip()
-            if stripped.startswith("{"):
+            if stripped.startswith("{") or (
+                stripped.startswith("[") and not Path(source).is_file()
+            ):
                 raw = source
             else:
                 raw = Path(source).read_text(encoding="utf-8")

@@ -7,7 +7,7 @@ from typing import Any
 import numpy as np
 import pytest
 
-from memcortex import Config, DualPathwayModel, MemCortex
+from memcortex import Config, ContinualLearnerProtocol, DualPathwayModel, MemCortex
 
 
 def _collect_all_ndarrays(obj: Any, prefix: str = "") -> dict[str, bytes]:
@@ -177,3 +177,39 @@ def test_continual_learning_retention_and_streaming_partial_fit() -> None:
     stream_out = stream_model.partial_fit(x_s, y_s)
     assert stream_out["samples"] == 40
     assert stream_model.predict(x_s).shape == (40,)
+
+
+def test_model_protocol_validation_edges_and_blend_disabled() -> None:
+    """Protocol conformance, label/epoch validation, budget caps, and slow-only blending."""
+    cfg = Config.streaming(
+        input_dim=16,
+        n_classes=4,
+        episodic_blend_weight=0.0,
+        max_resident_bytes=1_000_000,
+        seed=5,
+    )
+    model = DualPathwayModel.from_config(cfg)
+    assert isinstance(model, ContinualLearnerProtocol)
+
+    x_ok = np.ones((8, 16), dtype=np.float32)
+    with pytest.raises(ValueError, match="integer class labels"):
+        model.fit_task(x_ok, np.zeros(8, dtype=bool))
+    with pytest.raises(ValueError, match="1D label"):
+        model.fit_task(x_ok, np.zeros((8, 1), dtype=np.int64))
+    with pytest.raises(ValueError, match="does not match sample count"):
+        model.fit_task(x_ok, np.zeros(4, dtype=np.int64))
+
+    y_ok = np.arange(8, dtype=np.int64) % 4
+    with pytest.raises(ValueError, match="epochs"):
+        model.fit_task(x_ok, y_ok, epochs=0)
+    with pytest.raises(ValueError, match="replay_steps"):
+        model.fit_task(x_ok, y_ok, replay_steps=-1)
+
+    res_nc = model.fit_task(x_ok, y_ok, consolidate=False)
+    assert res_nc["samples"] == 8
+    probs = model.predict_proba(x_ok[:3])
+    assert probs.shape == (3, 4) and np.allclose(probs.sum(axis=1), 1.0)
+
+    cfg_too_small_ram = Config.streaming(input_dim=16, n_classes=4, max_resident_bytes=100)
+    with pytest.raises(ValueError, match="exceeds budget"):
+        DualPathwayModel(cfg_too_small_ram)

@@ -6,7 +6,12 @@ import numpy as np
 import pytest
 
 from memcortex.config import Config
-from memcortex.encoder import KWTASparseEncoder
+from memcortex.encoder import (
+    KWTASparseEncoder,
+    _encode_batch_njit,
+    _topk_minheap_with_vals,
+    _zero_mean_unit_filter,
+)
 
 
 def _popcount_rows(packed: np.ndarray) -> np.ndarray:
@@ -129,3 +134,44 @@ def test_encoder_large_input_dim_int32_indices() -> None:
     x = np.ones((2, 40_000), dtype=np.float32)
     encoded = encoder.encode(x)
     assert encoded.active_indices.shape == (2, 2)
+
+
+def test_encoder_numba_python_parity_and_degenerate_filter() -> None:
+    """Pure-Python Numba fallbacks and degenerate filter normalization must match exactly."""
+    rng = np.random.default_rng(123)
+    scores = rng.standard_normal(128).astype(np.float32)
+    jit_idx = np.empty(8, dtype=np.int32)
+    jit_val = np.empty(8, dtype=np.float32)
+    py_idx = np.empty(8, dtype=np.int32)
+    py_val = np.empty(8, dtype=np.float32)
+
+    _topk_minheap_with_vals(scores, 8, jit_idx, jit_val)
+    _topk_minheap_with_vals.py_func(scores, 8, py_idx, py_val)
+    assert np.array_equal(jit_idx, py_idx)
+    assert np.allclose(jit_val, py_val, atol=1e-6)
+
+    cfg_graded = Config.streaming(input_dim=32, n_classes=4, seed=42)
+    cfg_binary = Config.streaming(input_dim=32, n_classes=4, seed=42, graded_sdr=False)
+    for cfg in (cfg_graded, cfg_binary):
+        enc = KWTASparseEncoder(cfg)
+        x = rng.uniform(-1.0, 1.0, size=(4, 32)).astype(np.float32)
+        x[0] = 0.0  # trigger zero-energy fallback path
+        jit_out = enc.encode(x)
+        py_ai, py_av, py_pb = _encode_batch_njit.py_func(
+            x,
+            enc.indptr,
+            enc.indices,
+            enc.weights,
+            cfg.k_active,
+            enc.n_words,
+            cfg.eps_norm,
+            cfg.graded_sdr,
+        )
+        assert np.array_equal(jit_out.active_indices, py_ai)
+        assert np.allclose(jit_out.active_values, py_av, atol=1e-6)
+        assert np.array_equal(jit_out.packed_bits, py_pb)
+
+    constant_filt = np.ones(16, dtype=np.float32)
+    normalized = _zero_mean_unit_filter(constant_filt, rng)
+    assert abs(float(normalized.mean())) < 1e-6
+    assert np.isclose(float(np.linalg.norm(normalized)), 1.0, atol=1e-5)
