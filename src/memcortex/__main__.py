@@ -144,9 +144,15 @@ def _eval_split_variant(
     *,
     seed: int,
     consolidate: bool,
-    overrides: dict[str, Any],
+    preset: str = "vision_28x28",
+    overrides: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    cfg = Config.vision_28x28(n_classes=10, seed=seed, **overrides)
+    extra = overrides or {}
+    cfg = (
+        Config.lightweight(n_classes=10, seed=seed, **extra)
+        if preset == "lightweight"
+        else Config.vision_28x28(n_classes=10, seed=seed, **extra)
+    )
     model = DualPathwayModel.from_config(cfg)
     tasks, x_te, y_te = _make_synthetic_tasks(
         seed=seed,
@@ -180,17 +186,8 @@ def _eval_split_variant(
 
 def _cmd_benchmark_quick(*, seed: int = 42, as_json: bool = False) -> int:
     results = {
-        "vision_28x28": _eval_split_variant(seed=seed, consolidate=True, overrides={}),
-        "lightweight": _eval_split_variant(
-            seed=seed,
-            consolidate=True,
-            overrides={
-                "sdr_dim": 1024,
-                "k_active": 18,
-                "episodic_capacity": 160,
-                "episodic_max_bytes": 32_768,
-            },
-        ),
+        "vision_28x28": _eval_split_variant(seed=seed, consolidate=True, preset="vision_28x28"),
+        "lightweight": _eval_split_variant(seed=seed, consolidate=True, preset="lightweight"),
     }
     if as_json:
         print(json.dumps(results, indent=2))
@@ -233,6 +230,11 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="memcortex",
         description="MemCortex: CPU-native neuromorphic continual learning CLI.",
+    )
+    parser.add_argument(
+        "--version",
+        action="version",
+        version=f"%(prog)s {__version__}",
     )
     sub = parser.add_subparsers(dest="command", required=True)
 

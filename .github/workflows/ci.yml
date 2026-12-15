@@ -40,6 +40,7 @@ jobs:
 
       - name: Verify CLI subcommands
         run: |
+          python -m memcortex --version
           python -m memcortex info
           python -m memcortex info --json
           python -m memcortex quickstart

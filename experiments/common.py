@@ -145,6 +145,30 @@ def make_synthetic_vision_dataset(
     return x_tr, y_tr, x_te, y_te
 
 
+def _resolve_vision_cache(
+    data_path: str | Path | None,
+    env_var: str,
+    cache_filename: str,
+) -> Path | None:
+    """Locate the first existing cached ``.npz`` path across explicit, env, and home dirs."""
+    candidates: list[Path] = []
+    if data_path is not None:
+        candidates.append(Path(data_path))
+    env_path = os.environ.get(env_var)
+    if env_path:
+        candidates.append(Path(env_path))
+    candidates.extend(
+        [
+            Path("experiments/.cache") / cache_filename,
+            Path.home() / ".cache" / "memcortex" / cache_filename,
+        ]
+    )
+    for candidate in candidates:
+        if candidate.is_file():
+            return candidate
+    return None
+
+
 def load_mnist_dataset(
     data_path: str | Path | None = None,
     *,
@@ -160,23 +184,10 @@ def load_mnist_dataset(
             n_test_per_class=n_test_per_class or 100,
         )
 
-    candidates: list[Path] = []
-    if data_path is not None:
-        candidates.append(Path(data_path))
-    env_path = os.environ.get("MEMCORTEX_MNIST_PATH")
-    if env_path:
-        candidates.append(Path(env_path))
-    candidates.extend(
-        [
-            Path("experiments/.cache/mnist_784.npz"),
-            Path.home() / ".cache" / "memcortex" / "mnist_784.npz",
-        ]
-    )
-
-    for candidate in candidates:
-        if candidate.is_file():
-            x_tr, y_tr, x_te, y_te = _load_vision_npz(candidate)
-            return _maybe_subsample(x_tr, y_tr, x_te, y_te, n_train_per_class, n_test_per_class)
+    cached = _resolve_vision_cache(data_path, "MEMCORTEX_MNIST_PATH", "mnist_784.npz")
+    if cached is not None:
+        x_tr, y_tr, x_te, y_te = _load_vision_npz(cached)
+        return _maybe_subsample(x_tr, y_tr, x_te, y_te, n_train_per_class, n_test_per_class)
 
     cache_target = Path("experiments/.cache/mnist_784.npz")
     cache_target.parent.mkdir(parents=True, exist_ok=True)
@@ -218,23 +229,10 @@ def load_fashion_mnist_dataset(
             n_test_per_class=n_test_per_class or 100,
         )
 
-    candidates: list[Path] = []
-    if data_path is not None:
-        candidates.append(Path(data_path))
-    env_path = os.environ.get("MEMCORTEX_FMNIST_PATH")
-    if env_path:
-        candidates.append(Path(env_path))
-    candidates.extend(
-        [
-            Path("experiments/.cache/fashion_mnist.npz"),
-            Path.home() / ".cache" / "memcortex" / "fashion_mnist.npz",
-        ]
-    )
-
-    for candidate in candidates:
-        if candidate.is_file():
-            x_tr, y_tr, x_te, y_te = _load_vision_npz(candidate)
-            return _maybe_subsample(x_tr, y_tr, x_te, y_te, n_train_per_class, n_test_per_class)
+    cached = _resolve_vision_cache(data_path, "MEMCORTEX_FMNIST_PATH", "fashion_mnist.npz")
+    if cached is not None:
+        x_tr, y_tr, x_te, y_te = _load_vision_npz(cached)
+        return _maybe_subsample(x_tr, y_tr, x_te, y_te, n_train_per_class, n_test_per_class)
 
     cache_target = Path("experiments/.cache/fashion_mnist.npz")
     cache_target.parent.mkdir(parents=True, exist_ok=True)
@@ -381,6 +379,7 @@ def evaluate_split_learner(
     y_te: NDArray[np.int64],
     *,
     tasks: tuple[tuple[int, int], ...] = SPLIT_TASKS,
+    consolidate: bool = True,
 ) -> dict[str, Any]:
     """Run task-incremental training + task-agnostic evaluation across ``tasks``."""
     n_tasks = len(tasks)
@@ -389,7 +388,7 @@ def evaluate_split_learner(
 
     for task_id, (c0, c1) in enumerate(tasks):
         tr_mask = (y_tr == c0) | (y_tr == c1)
-        learner.fit_task(x_tr[tr_mask], y_tr[tr_mask], task_id=task_id)
+        learner.fit_task(x_tr[tr_mask], y_tr[tr_mask], task_id=task_id, consolidate=consolidate)
         for eval_id in range(task_id + 1):
             ec0, ec1 = tasks[eval_id]
             te_mask = (y_te == ec0) | (y_te == ec1)

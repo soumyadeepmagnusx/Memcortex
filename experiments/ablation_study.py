@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import argparse
 import sys
-import time
 import warnings
 from pathlib import Path
 from typing import Any
@@ -17,9 +16,9 @@ import numba
 import numpy as np
 
 from experiments.common import (
-    SPLIT_TASKS,
     atomic_write_csv,
     atomic_write_json,
+    evaluate_split_learner,
     load_mnist_dataset,
 )
 from memcortex import Config, DualPathwayModel
@@ -59,44 +58,18 @@ def _run_ablation_seed(
 
     cfg = Config.vision_28x28(n_classes=10, seed=seed, **overrides)
     model = DualPathwayModel.from_config(cfg)
-    t_start = time.perf_counter()
-
-    n_tasks = len(SPLIT_TASKS)
-    acc_matrix = np.zeros((n_tasks, n_tasks), dtype=np.float64)
-    for task_id, (c0, c1) in enumerate(SPLIT_TASKS):
-        tr_mask = (y_tr == c0) | (y_tr == c1)
-        model.fit_task(x_tr[tr_mask], y_tr[tr_mask], task_id=task_id, consolidate=consolidate)
-        for eval_id in range(task_id + 1):
-            ec0, ec1 = SPLIT_TASKS[eval_id]
-            te_mask = (y_te == ec0) | (y_te == ec1)
-            acc_matrix[task_id, eval_id] = float(
-                model.evaluate(x_te[te_mask], y_te[te_mask])["accuracy_pct"]
-            )
-
-    elapsed_s = time.perf_counter() - t_start
-    full_eval = model.evaluate(x_te, y_te)
-    rb = model.resident_bytes()
-    ops = model.active_synaptic_ops_per_image()
-    return {
-        "variant": variant,
-        "seed": seed,
-        "final_avg_task_acc_pct": float(acc_matrix[-1, :].mean()),
-        "overall_acc_pct": float(full_eval["accuracy_pct"]),
-        "forgetting_pp": float(
-            np.mean([acc_matrix[k, k] - acc_matrix[-1, k] for k in range(n_tasks - 1)])
-        ),
-        "bwt_pp": float(
-            np.mean([acc_matrix[-1, k] - acc_matrix[k, k] for k in range(n_tasks - 1)])
-        ),
-        "active_sparsity_pct": cfg.active_sparsity * 100.0,
-        "episodic_bytes": int(rb["episodic_bytes"]),
-        "episodic_kib": float(rb["episodic_bytes"]) / 1024.0,
-        "total_resident_bytes": int(rb["total_bytes"]),
-        "total_resident_mb": float(rb["total_mb"]),
-        "ops_per_image": int(ops["total_synaptic_ops"]),
-        "ops_compression_ratio": float(ops["ops_compression_ratio"]),
-        "cpu_time_s": elapsed_s,
-    }
+    res = evaluate_split_learner(
+        model,
+        x_tr,
+        y_tr,
+        x_te,
+        y_te,
+        consolidate=consolidate,
+    )
+    res["variant"] = variant
+    res["seed"] = seed
+    res["active_sparsity_pct"] = cfg.active_sparsity * 100.0
+    return res
 
 
 def run_ablation_study(
