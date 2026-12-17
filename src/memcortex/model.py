@@ -10,6 +10,7 @@ from typing import Any, cast
 import numpy as np
 from numpy.typing import ArrayLike, NDArray
 
+from memcortex._math import evaluate_predictions
 from memcortex.config import EPISODIC_HARD_LIMIT_BYTES, RESIDENT_HARD_LIMIT_BYTES, Config
 from memcortex.encoder import EncodedSDR, KWTASparseEncoder, validate_feature_batch
 from memcortex.memory import EpisodicMemoryStore
@@ -59,7 +60,19 @@ def _encode_utf8_array(text: str) -> NDArray[np.uint8]:
 
 def _decode_utf8_array(arr: NDArray[np.uint8]) -> str:
     """Decode a UTF-8 uint8 NumPy array back into a Python string."""
-    return bytes(np.asarray(arr, dtype=np.uint8)).decode("utf-8")
+    try:
+        return bytes(np.asarray(arr, dtype=np.uint8)).decode("utf-8")
+    except UnicodeDecodeError as exc:
+        raise ValueError(f"Corrupt UTF-8 metadata array in checkpoint: {exc}") from exc
+
+
+def _decode_json_array(arr: NDArray[np.uint8], key: str) -> Any:
+    """Decode a UTF-8 JSON NumPy array cleanly, normalizing malformed payloads to ValueError."""
+    raw = _decode_utf8_array(arr)
+    try:
+        return json.loads(raw)
+    except json.JSONDecodeError as exc:
+        raise ValueError(f"Malformed JSON metadata in checkpoint {key!r}: {exc}") from exc
 
 
 def _validate_labels(y: ArrayLike, expected_len: int, n_classes: int) -> NDArray[np.int64]:
@@ -98,6 +111,16 @@ class DualPathwayModel:
         }
 
         self._assert_memory_budgets()
+
+    def __repr__(self) -> str:
+        seen = int((self.plasticity.seen_mask > 0).sum())
+        rb = self.resident_bytes()
+        return (
+            f"DualPathwayModel(sdr_dim={self.config.sdr_dim}, k_active={self.config.k_active}, "
+            f"seen_classes={seen}/{self.config.n_classes}, "
+            f"episodic={self.episodic_occupied}/{self.memory.capacity}, "
+            f"total_mb={rb['total_mb']:.4f})"
+        )
 
     @classmethod
     def from_config(cls, config: Config) -> DualPathwayModel:
@@ -230,6 +253,9 @@ class DualPathwayModel:
             perm = self._rng.permutation(n_samples)
             for start in range(0, n_samples, batch_size):
                 b = perm[start : start + batch_size]
+                comb_idx = encoded.active_indices[b]
+                comb_val = encoded.active_values[b]
+                comb_y = y_arr[b]
                 if has_old:
                     n_old = len(old_classes)
                     rep_bs = max(batch_size, n_old * 16)
@@ -243,18 +269,10 @@ class DualPathwayModel:
                     )
                     if replayed is not None:
                         rep_idx, rep_val, rep_y = replayed
-                        comb_idx = np.vstack([encoded.active_indices[b], rep_idx])
-                        comb_val = np.vstack([encoded.active_values[b], rep_val])
-                        comb_y = np.concatenate([y_arr[b], rep_y])
+                        comb_idx = np.vstack([comb_idx, rep_idx])
+                        comb_val = np.vstack([comb_val, rep_val])
+                        comb_y = np.concatenate([comb_y, rep_y])
                         replay_samples += int(rep_y.shape[0])
-                    else:
-                        comb_idx = encoded.active_indices[b]
-                        comb_val = encoded.active_values[b]
-                        comb_y = y_arr[b]
-                else:
-                    comb_idx = encoded.active_indices[b]
-                    comb_val = encoded.active_values[b]
-                    comb_y = y_arr[b]
 
                 self.plasticity.step(comb_idx, comb_val, comb_y, lr=lr_ep, meta_scale=1.0)
                 wake_batches += 1
@@ -372,23 +390,12 @@ class DualPathwayModel:
         x_f32 = validate_feature_batch(x, self.config.input_dim)
         y_arr = _validate_labels(y, x_f32.shape[0], self.config.n_classes)
         preds = self.predict(x_f32)
-        correct = preds == y_arr
-        accuracy = float(correct.mean())
-
-        per_class: dict[int, float] = {}
-        for cls in np.unique(y_arr):
-            c = int(cls)
-            mask = y_arr == c
-            per_class[c] = float(correct[mask].mean())
-
-        return {
-            "accuracy": accuracy,
-            "accuracy_pct": accuracy * 100.0,
-            "n_samples": int(y_arr.shape[0]),
-            "per_class_accuracy": per_class,
-            "resident_bytes": self.resident_bytes(),
-            "ops_per_image": self.active_synaptic_ops_per_image(),
-        }
+        return evaluate_predictions(
+            preds,
+            y_arr,
+            resident_bytes=self.resident_bytes(),
+            ops_per_image=self.active_synaptic_ops_per_image(),
+        )
 
     def save(self, path: str | Path) -> Path:
         """Persist full model weights, episodic store, config, and RNG state as pickle-free .npz."""
@@ -518,7 +525,7 @@ class DualPathwayModel:
             _checked_copy(archive, "seen_mask", model.plasticity.seen_mask)
             _checked_copy(archive, "class_seen_total", model.plasticity.class_seen_total)
 
-            rng_state = json.loads(_decode_utf8_array(archive["rng_state_json"]))
+            rng_state = _decode_json_array(archive["rng_state_json"], "rng_state_json")
             if not isinstance(rng_state, dict) or rng_state.get("bit_generator") != "PCG64":
                 raise ValueError(
                     f"Unsupported bit generator in checkpoint: {rng_state!r}"
@@ -530,7 +537,9 @@ class DualPathwayModel:
                 raise ValueError(f"Malformed PCG64 RNG state in checkpoint: {exc}") from exc
             model._rng = np.random.Generator(bit_gen)
 
-            raw_stats = json.loads(_decode_utf8_array(archive["train_ops_stats_json"]))
+            raw_stats = _decode_json_array(
+                archive["train_ops_stats_json"], "train_ops_stats_json"
+            )
             if not isinstance(raw_stats, dict):
                 raise ValueError("Corrupt train_ops_stats_json in checkpoint")
             model.train_ops_stats = {str(k): int(v) for k, v in raw_stats.items()}

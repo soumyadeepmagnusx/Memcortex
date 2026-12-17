@@ -142,3 +142,47 @@ def test_load_rejects_corrupted_archives(tmp_path: Path) -> None:
     bad_rng = np.frombuffer(b'{"bit_generator": "MT19937"}', dtype=np.uint8)
     with pytest.raises(ValueError, match="Unsupported bit generator"):
         DualPathwayModel.load(_write_corrupt("bad_rng.npz", {"rng_state_json": bad_rng}, None))
+
+    bad_indptr_start = base_payload["encoder_indptr"].copy()
+    bad_indptr_start[0] = 1
+    with pytest.raises(ValueError, match="Corrupt encoder_indptr"):
+        DualPathwayModel.load(
+            _write_corrupt("bad_indptr_start.npz", {"encoder_indptr": bad_indptr_start}, None)
+        )
+
+    bad_weights = base_payload["encoder_weights"].copy()
+    bad_weights[0] = np.nan
+    with pytest.raises(ValueError, match="non-finite weights"):
+        DualPathwayModel.load(
+            _write_corrupt("bad_weights.npz", {"encoder_weights": bad_weights}, None)
+        )
+
+    bad_labs = base_payload["ep_labels"].copy()
+    bad_labs[0] = 99
+    bad_v = base_payload["ep_valid"].copy()
+    bad_v[0] = 1
+    with pytest.raises(ValueError, match="out-of-range ep_labels"):
+        DualPathwayModel.load(
+            _write_corrupt("bad_labs.npz", {"ep_labels": bad_labs, "ep_valid": bad_v}, None)
+        )
+
+    with pytest.raises(ValueError, match="ep_counters"):
+        DualPathwayModel.load(
+            _write_corrupt("bad_cnt.npz", {"ep_counters": np.array([1, 2], dtype=np.int64)}, None)
+        )
+
+    malformed_rng = np.frombuffer(b'{"bit_generator": "PCG64", "state": "bad"}', dtype=np.uint8)
+    with pytest.raises(ValueError, match="Malformed PCG64"):
+        DualPathwayModel.load(
+            _write_corrupt("malformed_rng.npz", {"rng_state_json": malformed_rng}, None)
+        )
+
+    bad_json = np.frombuffer(b"{not valid json", dtype=np.uint8)
+    with pytest.raises(ValueError, match="Malformed JSON metadata"):
+        DualPathwayModel.load(_write_corrupt("bad_json.npz", {"rng_state_json": bad_json}, None))
+
+    bad_stats = np.frombuffer(b"[1, 2]", dtype=np.uint8)
+    with pytest.raises(ValueError, match="train_ops_stats_json"):
+        DualPathwayModel.load(
+            _write_corrupt("bad_stats.npz", {"train_ops_stats_json": bad_stats}, None)
+        )

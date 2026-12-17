@@ -125,6 +125,12 @@ class EpisodicMemoryStore:
                 f"({self.max_bytes} B / {EPISODIC_HARD_LIMIT_BYTES} B)"
             )
 
+    def __repr__(self) -> str:
+        return (
+            f"EpisodicMemoryStore(occupied={self.occupied}/{self.capacity}, "
+            f"kib={self.nbytes() / 1024.0:.2f}/{self.max_bytes / 1024.0:.2f})"
+        )
+
     @property
     def occupied(self) -> int:
         """Number of currently occupied prototype slots."""

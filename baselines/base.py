@@ -8,7 +8,7 @@ from typing import Any
 import numpy as np
 from numpy.typing import ArrayLike, NDArray
 
-from memcortex._math import masked_softmax
+from memcortex._math import evaluate_predictions, masked_softmax
 from memcortex._numba import njit
 from memcortex.config import _require_float, _require_int
 from memcortex.encoder import validate_feature_batch
@@ -533,23 +533,12 @@ class MLPContinualLearner(ContinualLearner):
         x_f32 = validate_feature_batch(x, self.input_dim)
         y_arr = _validate_labels(y, x_f32.shape[0], self.n_classes)
         preds = self.predict(x_f32)
-        correct = preds == y_arr
-        accuracy = float(correct.mean())
-
-        per_class: dict[int, float] = {}
-        for cls in np.unique(y_arr):
-            c = int(cls)
-            mask = y_arr == c
-            per_class[c] = float(correct[mask].mean())
-
-        return {
-            "accuracy": accuracy,
-            "accuracy_pct": accuracy * 100.0,
-            "n_samples": int(y_arr.shape[0]),
-            "per_class_accuracy": per_class,
-            "resident_bytes": self.resident_bytes(),
-            "ops_per_image": self.active_synaptic_ops_per_image(),
-        }
+        return evaluate_predictions(
+            preds,
+            y_arr,
+            resident_bytes=self.resident_bytes(),
+            ops_per_image=self.active_synaptic_ops_per_image(),
+        )
 
     def active_synaptic_ops_per_image(self) -> dict[str, int | float]:
         dense_ops = self.input_dim * self.hidden_dim + self.hidden_dim * self.n_classes

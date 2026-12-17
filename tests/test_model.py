@@ -213,3 +213,17 @@ def test_model_protocol_validation_edges_and_blend_disabled() -> None:
     cfg_too_small_ram = Config.streaming(input_dim=16, n_classes=4, max_resident_bytes=100)
     with pytest.raises(ValueError, match="exceeds budget"):
         DualPathwayModel(cfg_too_small_ram)
+
+    # Verify informative __repr__ and slow-only fallback when episodic store is empty
+    cfg_blend = Config.streaming(input_dim=16, n_classes=4, episodic_blend_weight=0.25, seed=8)
+    m_blend = DualPathwayModel.from_config(cfg_blend)
+    m_blend.fit_task(x_ok, y_ok)
+    assert "DualPathwayModel(" in repr(m_blend)
+    assert "EpisodicMemoryStore(" in repr(m_blend.memory)
+
+    m_blend.memory.valid.fill(0)
+    m_blend.memory.labels.fill(-1)
+    probs_slow_only = m_blend.predict_proba(x_ok[:3])
+    assert probs_slow_only.shape == (3, 4) and np.allclose(probs_slow_only.sum(axis=1), 1.0)
+    # Next task wakes cleanly even when old classes were cleared from episodic memory
+    m_blend.fit_task(x_ok, np.full(8, 3, dtype=np.int64), replay_steps=2)

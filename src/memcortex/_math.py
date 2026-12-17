@@ -2,8 +2,37 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 import numpy as np
 from numpy.typing import NDArray
+
+
+def evaluate_predictions(
+    preds: NDArray[np.int64],
+    targets: NDArray[np.int64],
+    *,
+    resident_bytes: dict[str, Any],
+    ops_per_image: dict[str, int | float],
+) -> dict[str, Any]:
+    """Compute overall/per-class accuracy metrics paired with memory and sparse op stats."""
+    correct = preds == targets
+    accuracy = float(correct.mean())
+
+    per_class: dict[int, float] = {}
+    for cls in np.unique(targets):
+        c = int(cls)
+        mask = targets == c
+        per_class[c] = float(correct[mask].mean())
+
+    return {
+        "accuracy": accuracy,
+        "accuracy_pct": accuracy * 100.0,
+        "n_samples": int(targets.shape[0]),
+        "per_class_accuracy": per_class,
+        "resident_bytes": resident_bytes,
+        "ops_per_image": ops_per_image,
+    }
 
 
 def masked_softmax(
