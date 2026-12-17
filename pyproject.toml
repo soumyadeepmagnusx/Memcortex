@@ -45,6 +45,12 @@ dev = [
   "pytest-cov>=5.0",
 ]
 
+[project.urls]
+Homepage = "https://github.com/soumyadeepmagnusx/Memcortex"
+Repository = "https://github.com/soumyadeepmagnusx/Memcortex"
+Documentation = "https://github.com/soumyadeepmagnusx/Memcortex/blob/main/docs/TECHNICAL_REPORT.md"
+Issues = "https://github.com/soumyadeepmagnusx/Memcortex/issues"
+
 [project.scripts]
 memcortex = "memcortex.__main__:main"
 

@@ -5,6 +5,17 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Changed & Improved
+- Added `@runtime_checkable` `ContinualLearnerProtocol` (`src/memcortex/protocol.py`) shared across `DualPathwayModel` and all baselines.
+- Centralized `masked_softmax()` and `evaluate_predictions()` helpers (`src/memcortex/_math.py`), eliminating duplicated softmax and metric loops across `memcortex` and `baselines/`.
+- Hardened `Config` (`_require_int` / `_require_float` rejecting boolean bypasses and unknown `from_dict` keys, plus `from_json` array handling) and baseline hyperparameter validation.
+- Optimized `EpisodicMemoryStore.write_batch()` slot tracking, added informative `__repr__` helpers, and hardened `.npz` checkpoint shape/CSR/UTF-8 integrity validation in `DualPathwayModel.load()`.
+- Consolidated shared Split-task evaluation loops across `experiments/common.py`, `experiments/ablation_study.py`, and `experiments/validate_split_mnist.py`, fixed `benchmark-quick` to run `Config.lightweight()`, and added `--version` CLI flag.
+- Typed `NumbaKernel` (with `.py_func` parity) and expanded unit/edge/parity coverage across the core package.
+- Updated repository URLs, CI badge, and `pyproject.toml` `[project.urls]` for `https://github.com/soumyadeepmagnusx/Memcortex`.
+
 ## [0.1.0] - 2026-12-14
 
 ### Added

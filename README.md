@@ -2,7 +2,7 @@
 
 **CPU-Native Dual-Pathway Neuromorphic Continual Learning via Sparse Distributed Representations and Bit-Packed Episodic Memory**
 
-[![CI](https://github.com/soumyadeepmagnusx/sourcortex/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/soumyadeepmagnusx/sourcortex/actions/workflows/ci.yml)
+[![CI](https://github.com/soumyadeepmagnusx/Memcortex/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/soumyadeepmagnusx/Memcortex/actions/workflows/ci.yml)
 [![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-2563eb.svg)](https://www.python.org/downloads/)
 [![Zero PyTorch/TF](https://img.shields.io/badge/framework-NumPy%20%2B%20Numba%20%40njit-0f766e.svg)](#30-second-quickstart)
 [![Episodic Budget <= 64 KiB](https://img.shields.io/badge/episodic%20store-%E2%89%A4%2064%20KiB-b45309.svg)](#full-60k10k-split-mnist-10-seeds-09)
@@ -20,14 +20,14 @@ See [docs/TECHNICAL_REPORT.md](docs/TECHNICAL_REPORT.md) and [docs/technical_rep
 ### Install
 
 ```bash
-pip install git+https://github.com/soumyadeepmagnusx/sourcortex.git
+pip install git+https://github.com/soumyadeepmagnusx/Memcortex.git
 ```
 
 For local development (including `ruff`, `mypy`, and `pytest` with strict `NumbaWarning` error gating):
 
 ```bash
-git clone https://github.com/soumyadeepmagnusx/sourcortex.git
-cd sourcortex
+git clone https://github.com/soumyadeepmagnusx/Memcortex.git
+cd Memcortex
 python -m venv .venv
 # Linux / macOS: source .venv/bin/activate
 # Windows PowerShell: .\.venv\Scripts\Activate.ps1
